@@ -12,6 +12,11 @@ export class GameLoop {
 
   constructor(private sim: Steppable) {}
 
+  reset() {
+    this.paused = true;
+    this.acc = 0;
+  }
+
   /** Call once per rendered frame with the real elapsed seconds. */
   advance(realDt: number) {
     if (this.paused) return;

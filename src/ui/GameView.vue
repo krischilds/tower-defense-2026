@@ -10,16 +10,24 @@ import { STARTING_CREDITS, TOWERS, getEffectiveTowerDef, getTowerDef, getUpgrade
 import { FIRST_WAVE_DELAY, SPEED_OPTIONS, WAVE_DELAY } from '../data/balance';
 import { GameLoop } from '../core/gameLoop';
 import { WebGPUUnavailableError } from '../render/webgpu';
+import { createMenuPause } from './menuPause';
 
 const store = useGameStore();
 const canvas = ref<HTMLCanvasElement>();
+const drawer = ref<HTMLElement>();
+const drawerShell = ref<HTMLElement>();
 const cameraInfo = ref('');
-const map = MAPS[0];
+const debugMode = import.meta.env.MODE === 'debug';
+const mapIndex = 0;
+const map = MAPS[mapIndex];
 const world = new World(Grid.fromMap(map), STARTING_CREDITS);
 const loop = new GameLoop(world);
+const { drawerOpen, setDrawerOpen, togglePause, resetResume } = createMenuPause(loop, store);
 const grid = world.grid;
 let game: GameRenderer | undefined;
+let rendererReady = false;
 let toastTimer: number | undefined;
+let outsidePointer: { id: number; x: number; y: number; distance: number; openedTower: boolean } | null = null;
 
 store.currency = world.credits;
 store.totalWaves = world.waves.total;
@@ -64,12 +72,6 @@ function onFrame(dt: number) {
   }
 }
 
-function togglePause() {
-  if (store.defeated || store.victory) return;
-  loop.paused = !loop.paused;
-  store.paused = loop.paused;
-}
-
 function setSpeed(s: number) {
   loop.speed = s;
   store.speed = s;
@@ -77,7 +79,8 @@ function setSpeed(s: number) {
 
 function restart() {
   world.reset();
-  loop.paused = true;
+  resetResume();
+  loop.reset();
   store.paused = true;
   store.defeated = false;
   store.victory = false;
@@ -85,7 +88,11 @@ function restart() {
   store.wave = 0;
   store.wavePhase = world.waves.phase;
   store.countdown = world.waves.countdown;
-  game?.setSelected(null);
+  store.enemyCount = world.enemies.length;
+  clearSelection();
+  if (rendererReady) game?.resetEffects();
+  clearTimeout(toastTimer);
+  store.message = '';
   syncStore();
   store.objectiveHealth = world.coreHealth;
 }
@@ -156,7 +163,50 @@ function syncStore() {
 
 function setPlacing(id: string | null) {
   store.placing = id;
-  game?.setPlacing(id);
+  if (rendererReady) game?.setPlacing(id);
+}
+
+function clearSelection() {
+  setPlacing(null);
+  store.selected = null;
+  if (rendererReady) game?.setSelected(null);
+}
+
+function isOutsideDrawer(target: EventTarget | null) {
+  return target instanceof Node && !drawerShell.value?.contains(target);
+}
+
+function onOutsidePointerDown(e: PointerEvent) {
+  if (!e.isPrimary) {
+    outsidePointer = null;
+    return;
+  }
+  outsidePointer = null;
+  if (drawerOpen.value && isOutsideDrawer(e.target)) {
+    outsidePointer = { id: e.pointerId, x: e.clientX, y: e.clientY, distance: 0, openedTower: false };
+  }
+}
+
+function onOutsidePointerMove(e: PointerEvent) {
+  const pointer = outsidePointer;
+  if (!pointer || pointer.id !== e.pointerId) return;
+  pointer.distance += Math.abs(e.clientX - pointer.x) + Math.abs(e.clientY - pointer.y);
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+}
+
+function onOutsidePointerUp(e: PointerEvent) {
+  const pointer = outsidePointer;
+  if (!pointer || pointer.id !== e.pointerId) return;
+  onOutsidePointerMove(e);
+  if (pointer.distance < 6 && !pointer.openedTower) setDrawerOpen(false);
+  outsidePointer = null;
+}
+
+function onOutsideKeyboardClick(e: MouseEvent) {
+  if (e.detail === 0 && drawerOpen.value && isOutsideDrawer(e.target)) {
+    setDrawerOpen(false);
+  }
 }
 
 function onTap(t: { x: number; y: number } | null) {
@@ -165,6 +215,9 @@ function onTap(t: { x: number; y: number } | null) {
     setPlacing(null);
     store.selected = grid.get(t.x, t.y)!;
     game?.setSelected(store.selected);
+    if (outsidePointer) outsidePointer.openedTower = true;
+    setDrawerOpen(true);
+    if (drawer.value) drawer.value.scrollTop = 0;
     return;
   }
   if (store.placing) {
@@ -214,16 +267,17 @@ function onKey(e: KeyboardEvent) {
     if (e.code === 'Space' && e.target.closest('button')) return;
   }
   if (e.key === 'n' || e.key === 'N') {
+    if (drawerOpen.value) {
+      toast('Close the menu to send the next wave');
+      return;
+    }
     world.callNextWave();
     return;
   }
   const n = Number(e.key);
   if (n >= 1 && n <= TOWERS.length) setPlacing(store.placing === TOWERS[n - 1].id ? null : TOWERS[n - 1].id);
-  else if (e.key === 'Escape') {
-    setPlacing(null);
-    store.selected = null;
-    game?.setSelected(null);
-  } else if (e.key === 'Delete' || e.key === 'x') sell();
+  else if (e.key === '0' || e.key === 'Escape') clearSelection();
+  else if (e.key === 'Delete' || e.key === 'x') sell();
   else if (e.key === 'p') togglePath();
   else if (e.code === 'Space') {
     e.preventDefault();
@@ -237,11 +291,14 @@ onMounted(async () => {
     onHover: (t) => (store.hovered = t ? grid.get(t.x, t.y)! : null),
     onTap,
     onFps: (fps) => (store.fps = fps),
-    onCameraInfo: (info) => (cameraInfo.value = info),
+    onCameraInfo: debugMode ? (info) => (cameraInfo.value = info) : undefined,
     onFrame,
   });
   try {
     await game.start();
+    rendererReady = true;
+    game.setPlacing(store.placing);
+    game.setSelected(store.selected);
     store.backend = game.backendName;
   } catch (e) {
     store.error =
@@ -257,7 +314,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="game">
+  <div class="game" @pointerdown.capture="onOutsidePointerDown" @pointermove.capture="onOutsidePointerMove"
+    @pointerup="onOutsidePointerUp" @pointercancel="outsidePointer = null" @click.capture="onOutsideKeyboardClick">
     <canvas ref="canvas" class="view" />
 
     <div v-if="store.error" class="error">
@@ -280,11 +338,6 @@ onBeforeUnmount(() => {
         <div class="stat"><span>ENEMIES</span><b>{{ store.enemyCount }}</b></div>
       </header>
 
-      <div class="time">
-        <button class="play-toggle" :class="{ running: !store.paused }" title="Start / pause (Space)" @click="togglePause">{{ store.paused ? 'Start' : 'Pause' }}</button>
-        <button v-for="s in SPEED_OPTIONS" :key="s" :class="{ active: store.speed === s }" :aria-pressed="store.speed === s" @click="setSpeed(s)">{{ s === 0.25 ? '¼' : s === 0.5 ? '½' : s }}×</button>
-      </div>
-
       <div v-if="store.wavePhase === 'countdown' && !store.defeated && !store.victory" class="wavebar">
         <div class="wave-countdown" role="timer" :aria-label="`Wave ${store.wave + 1} countdown`">
           <span>Wave {{ store.wave + 1 }} starts in</span>
@@ -295,11 +348,13 @@ onBeforeUnmount(() => {
           :aria-valuetext="`${Math.ceil(store.countdown)} seconds remaining`">
           <div :style="{ width: `${Math.min(100, store.countdown / countdownDuration * 100)}%` }" />
         </div>
-        <span v-if="store.paused" class="countdown-paused">Paused — press Start to begin</span>
-        <button v-else @click="world.callNextWave()">Send now (N)</button>
+        <span v-if="store.paused" class="countdown-paused">{{ drawerOpen ? 'Paused — close the menu to play' : 'Paused — tap to start' }}</span>
+        <button v-if="store.paused && !drawerOpen" class="wave-start" type="button" aria-label="Start game"
+          @click="togglePause" />
+        <button v-if="!store.paused" class="send-wave" @click="world.callNextWave()">Send now (N)</button>
       </div>
 
-      <div v-if="store.paused && store.wavePhase !== 'countdown' && !store.defeated && !store.victory" class="banner">Paused — build your defences, then press Start or Space</div>
+      <div v-if="store.paused && store.wavePhase !== 'countdown' && !store.defeated && !store.victory" class="banner">{{ drawerOpen ? 'Paused — close the menu to play' : 'Paused — build your defences, then press Play or Space' }}</div>
 
       <div v-if="store.victory" class="overlay victory">
         <h1>Victory!</h1>
@@ -312,55 +367,81 @@ onBeforeUnmount(() => {
         <button @click="restart">Restart level</button>
       </div>
 
-      <aside class="panel">
-        <h2>{{ map.name }}</h2>
-        <template v-if="selectedTower && selectedDef">
-          <h3>{{ selectedDef.name }} tower (level {{ selectedTower.level + 1 }} of {{ upgradeLevelCount + 1 }})</h3>
-          <p class="muted">{{ selectedDescription }}</p>
-          <p>Damage {{ selectedDef.damage }}{{ selectedDef.kind === 'beam' ? '/s' : '' }} · Range {{ selectedDef.range }}<template v-if="selectedDef.kind !== 'beam'"> · {{ selectedDef.fireRate }} shots/s</template></p>
-          <p class="muted">Armor pierce {{ Math.round(selectedDef.armorPierce * 100) }}%<template v-if="selectedDef.kind === 'projectile'"> · Splash {{ selectedDef.splash ?? 0 }}</template><template v-if="selectedDef.kind === 'chain'"> · Chains {{ selectedDef.chainCount }}</template></p>
-          <p>Level {{ selectedTower.level + 1 }}<template v-if="selectedBranchName"> · {{ selectedBranchName }}</template></p>
-          <div
-            v-if="upgradeLevelCount"
-            class="upgrade-levels"
-            role="img"
-            :aria-label="`Level ${selectedTower.level + 1} of ${upgradeLevelCount + 1}`"
-          >
-            <span v-for="level in upgradeLevelCount + 1" :key="level" :class="{ filled: level <= selectedTower.level + 1 }" />
-          </div>
-          <h3>Upgrades</h3>
-          <p v-if="selectedTower.level === 0" class="muted">Choose one path; choices are permanent.</p>
-          <div v-if="upgradeOptions.length" class="upgrades">
-            <button v-for="{ branch, next } in upgradeOptions" :key="branch.id" :disabled="store.currency < next.cost" @click="upgrade(branch.id)">
-              <strong>{{ branch.name }} · Level {{ selectedTower.level + 2 }} · {{ next.cost }} credits</strong>
-              <span>{{ next.description }}</span>
-              <span v-if="store.currency < next.cost">Not enough credits</span>
-            </button>
-          </div>
-          <p v-else class="muted">Maximum upgrade level reached.</p>
-          <p class="muted">Targeting</p>
-          <div class="prio">
-            <button v-for="p in PRIORITIES" :key="p" :class="{ active: selectedTower.priority === p }" @click="setPriority(p)">{{ p }}</button>
-          </div>
-          <button class="sell" @click="sell">Sell (+{{ Math.floor(selectedTower.invested * selectedDef.sellRatio) }})</button>
-        </template>
-        <template v-else-if="store.selected">
-          <h3>Selected tile</h3>
-          <p>({{ store.selected.x }}, {{ store.selected.y }}) · {{ store.selected.type }}</p>
-        </template>
-        <p v-else class="muted">{{ store.placing ? 'Click a tile to build.' : 'Select a tower from the dashboard, or click a tile.' }}</p>
-        <p v-if="store.hovered" class="muted">Hover: ({{ store.hovered.x }}, {{ store.hovered.y }}) · {{ store.hovered.type }}</p>
-        <label class="toggle"><input type="checkbox" :checked="store.showPath" @change="togglePath" /> Show enemy route (P)</label>
-      </aside>
+      <div ref="drawerShell" class="drawer-shell" :class="{ open: drawerOpen }">
+        <button class="drawer-tab" type="button" aria-controls="game-menu" :aria-expanded="drawerOpen"
+          :aria-label="drawerOpen ? 'Close game menu' : 'Open game menu'" @click="setDrawerOpen(!drawerOpen)">
+          {{ drawerOpen ? '›' : '‹' }} Menu
+        </button>
+        <aside v-show="drawerOpen" id="game-menu" ref="drawer" class="drawer" aria-label="Game menu">
+          <h2 class="drawer-title">Game menu</h2>
 
-      <div v-if="store.message" class="toast">{{ store.message }}</div>
+          <section class="panel drawer-section">
+            <h2>Level {{ mapIndex + 1 }}: {{ map.name }}</h2>
+            <template v-if="selectedTower && selectedDef">
+              <h3>{{ selectedDef.name }} tower (level {{ selectedTower.level + 1 }} of {{ upgradeLevelCount + 1 }})</h3>
+              <p class="muted">{{ selectedDescription }}</p>
+              <p>Damage {{ selectedDef.damage }}{{ selectedDef.kind === 'beam' ? '/s' : '' }} · Range {{ selectedDef.range }}<template v-if="selectedDef.kind !== 'beam'"> · {{ selectedDef.fireRate }} shots/s</template></p>
+              <p class="muted">Armor pierce {{ Math.round(selectedDef.armorPierce * 100) }}%<template v-if="selectedDef.kind === 'projectile'"> · Splash {{ selectedDef.splash ?? 0 }}</template><template v-if="selectedDef.kind === 'chain'"> · Chains {{ selectedDef.chainCount }}</template></p>
+              <p>Level {{ selectedTower.level + 1 }}<template v-if="selectedBranchName"> · {{ selectedBranchName }}</template></p>
+              <div
+                v-if="upgradeLevelCount"
+                class="upgrade-levels"
+                role="img"
+                :aria-label="`Level ${selectedTower.level + 1} of ${upgradeLevelCount + 1}`"
+              >
+                <span v-for="level in upgradeLevelCount + 1" :key="level" :class="{ filled: level <= selectedTower.level + 1 }" />
+              </div>
+              <h3>Upgrades</h3>
+              <p v-if="selectedTower.level === 0" class="muted">Choose one path; choices are permanent.</p>
+              <div v-if="upgradeOptions.length" class="upgrades">
+                <button v-for="{ branch, next } in upgradeOptions" :key="branch.id" :disabled="store.currency < next.cost" @click="upgrade(branch.id)">
+                  <strong>{{ branch.name }} · Level {{ selectedTower.level + 2 }} · {{ next.cost }} credits</strong>
+                  <span>{{ next.description }}</span>
+                  <span v-if="store.currency < next.cost">Not enough credits</span>
+                </button>
+              </div>
+              <p v-else class="muted">Maximum upgrade level reached.</p>
+              <p class="muted">Targeting</p>
+              <div class="prio">
+                <button v-for="p in PRIORITIES" :key="p" :class="{ active: selectedTower.priority === p }" @click="setPriority(p)">{{ p }}</button>
+              </div>
+              <button class="sell" @click="sell">Sell (+{{ Math.floor(selectedTower.invested * selectedDef.sellRatio) }})</button>
+            </template>
+            <template v-else-if="store.selected">
+              <h3>Selected tile</h3>
+              <p>({{ store.selected.x }}, {{ store.selected.y }}) · {{ store.selected.type }}</p>
+            </template>
+            <p v-else class="muted">{{ store.placing ? 'Click a tile to build.' : 'Select a tower from the bottom bar, or click a tile.' }}</p>
+            <p v-if="store.hovered" class="muted">Hover: ({{ store.hovered.x }}, {{ store.hovered.y }}) · {{ store.hovered.type }}</p>
+            <label class="toggle"><input type="checkbox" :checked="store.showPath" @change="togglePath" /> Show enemy route (P)</label>
+          </section>
 
-      <nav class="towers" aria-label="Available towers">
-        <div class="towers-heading">
-          <strong>Available towers</strong>
-          <span>{{ store.placing ? 'Select a tile to build · Esc to cancel' : 'Select a tower to build' }}</span>
-        </div>
-        <div class="tower-list">
+          <section class="drawer-section" aria-label="Camera controls">
+            <h3>Camera controls</h3>
+            <div class="controls">
+              <button title="Rotate left (Q)" @click="game?.rotate(-Math.PI / 4)">⟲</button>
+              <button title="Rotate right (E)" @click="game?.rotate(Math.PI / 4)">⟳</button>
+              <button class="view-preset active" title="Top-down view" aria-label="Top-down view" aria-pressed="true" @click="game?.topDownView()">Top-down</button>
+              <button title="Zoom in" @click="game?.zoom(0.8)">＋</button>
+              <button title="Zoom out" @click="game?.zoom(1.25)">－</button>
+            </div>
+            <div v-if="debugMode && cameraInfo" class="camera-info" aria-label="Camera debug information">
+              <strong>Camera</strong>
+              <pre>{{ cameraInfo }}</pre>
+            </div>
+          </section>
+          <footer class="status">{{ store.backend }} · {{ store.fps }} FPS</footer>
+          <div class="help">
+            Drag: pan · Right-drag / Q,E: rotate · Wheel / pinch: zoom · WASD: move · 1-4: tower · 0 / Esc: cancel · X: sell
+          </div>
+        </aside>
+      </div>
+
+      <div class="bottom-bar">
+        <nav class="towers" aria-label="Available towers">
+          <button type="button" class="deselect" title="Deselect (0)" aria-label="Deselect tower or tile (0)" @click="clearSelection">
+            <span>None</span><small>[0]</small>
+          </button>
           <button
             v-for="(t, i) in TOWERS"
             :key="t.id"
@@ -372,28 +453,27 @@ onBeforeUnmount(() => {
           >
             <i aria-hidden="true" />
             <span>{{ t.name }}</span>
-            <small>{{ t.cost }} credits · [{{ i + 1 }}]</small>
+            <small>{{ t.cost }} · [{{ i + 1 }}]</small>
             <small v-if="store.currency < t.cost" class="unaffordable">Not enough credits</small>
           </button>
+        </nav>
+        <div class="playback" aria-label="Playback controls">
+          <button type="button" class="reset-button" aria-label="Reset game" title="Reset game" @click="restart">⟲</button>
+          <button type="button" class="play-toggle" :class="{ running: !store.paused }"
+            :disabled="drawerOpen || store.defeated || store.victory" :aria-label="store.paused ? 'Play' : 'Pause'"
+            :title="drawerOpen ? 'Close the menu to play' : store.paused ? 'Play (Space)' : 'Pause (Space)'" @click="togglePause">
+            {{ store.paused ? '▶' : '❚❚' }}
+          </button>
+          <label class="speed-control">
+            <span class="sr-only">Playback speed</span>
+            <select :value="store.speed" @change="setSpeed(Number(($event.target as HTMLSelectElement).value))">
+              <option v-for="s in SPEED_OPTIONS" :key="s" :value="s">{{ s === 0.25 ? '¼' : s === 0.5 ? '½' : s }}×</option>
+            </select>
+          </label>
         </div>
-      </nav>
-
-      <div v-if="cameraInfo" class="camera-info" aria-label="Camera debug information">
-        <strong>Camera</strong>
-        <pre>{{ cameraInfo }}</pre>
-      </div>
-      <div class="controls">
-        <button title="Rotate left (Q)" @click="game?.rotate(-Math.PI / 4)">⟲</button>
-        <button title="Rotate right (E)" @click="game?.rotate(Math.PI / 4)">⟳</button>
-        <button class="view-preset active" title="Top-down view" aria-label="Top-down view" aria-pressed="true" @click="game?.topDownView()">Top-down</button>
-        <button title="Zoom in" @click="game?.zoom(0.8)">＋</button>
-        <button title="Zoom out" @click="game?.zoom(1.25)">－</button>
       </div>
 
-      <footer class="status">{{ store.backend }} · {{ store.fps }} FPS</footer>
-      <div class="help">
-        Drag: pan · Right-drag / Q,E: rotate · Wheel / pinch: zoom · WASD: move · 1-4: tower · Esc: cancel · X: sell
-      </div>
+      <div v-if="store.message" class="toast">{{ store.message }}</div>
     </template>
   </div>
 </template>
@@ -412,6 +492,7 @@ body,
   overflow: hidden;
 }
 .game {
+  --bar-height: calc(90px + env(safe-area-inset-bottom, 0px));
   position: relative;
   width: 100%;
   height: 100%;
@@ -469,22 +550,74 @@ body,
   height: 100%;
   background: linear-gradient(90deg, #2bffb0, #1fd0ff);
 }
-.panel {
+.drawer-shell {
   position: absolute;
-  top: 80px;
-  right: 12px;
-  width: 220px;
+  z-index: 1;
+  top: 0;
+  bottom: var(--bar-height);
+  right: 0;
+  width: min(340px, calc(100% - 60px));
+  transform: translateX(100%);
+}
+.drawer-shell.open {
+  transform: translateX(0);
+}
+.drawer-tab {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  transform: translateY(-50%);
+  min-width: 56px;
+  min-height: 48px;
+  padding: 8px;
+  color: #cfe6ff;
+  background: #10233e;
+  border: 1px solid #1f8fff88;
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  cursor: pointer;
+}
+.drawer {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: rgba(5, 14, 30, 0.97);
+  border-left: 1px solid #1f8fff88;
+}
+.drawer-title {
+  margin: 0 0 12px;
+  font-size: 18px;
+  color: #4dd2ff;
+}
+.send-wave {
+  min-height: 44px;
+  padding: 6px 12px;
+  color: #cfe6ff;
+  background: #10233e;
+  border: 1px solid #1f8fff88;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.drawer-section {
+  margin-bottom: 12px;
+  padding: 10px;
   background: rgba(10, 20, 40, 0.75);
   border: 1px solid #1f8fff55;
   border-radius: 8px;
-  padding: 4px 14px 10px;
-  max-height: calc(100% - 112px);
-  overflow-y: auto;
-  backdrop-filter: blur(6px);
+}
+.drawer-section > h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #4dd2ff;
 }
 .panel h2 {
+  margin: 0 0 8px;
   font-size: 15px;
   color: #4dd2ff;
+  white-space: nowrap;
+  overflow-x: auto;
 }
 .panel h3 {
   font-size: 12px;
@@ -574,39 +707,6 @@ body,
   border-radius: 6px;
   cursor: pointer;
 }
-.time {
-  position: absolute;
-  right: 12px;
-  bottom: 32px;
-  display: flex;
-  gap: 6px;
-}
-.time button {
-  min-width: 44px;
-  height: 40px;
-  color: #cfe6ff;
-  background: rgba(10, 20, 40, 0.8);
-  border: 1px solid #1f8fff66;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.time button.active {
-  border-color: #4dff9a;
-  background: rgba(77, 255, 154, 0.15);
-}
-.time button.play-toggle {
-  min-width: 90px;
-  padding: 0 16px;
-  color: #05190e;
-  background: #4dff9a;
-  border-color: #4dff9a;
-  font-weight: 600;
-}
-.time button.play-toggle.running {
-  color: #fff;
-  background: #596575;
-  border-color: #8491a1;
-}
 .wavebar {
   position: absolute;
   top: 80px;
@@ -654,14 +754,20 @@ body,
   font-size: 12px;
   color: #ffd34d;
 }
-.wavebar button {
-  align-self: flex-end;
-  padding: 4px 10px;
-  color: #cfe6ff;
-  background: rgba(10, 20, 40, 0.8);
-  border: 1px solid #1f8fff66;
-  border-radius: 6px;
+.wave-start {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
   cursor: pointer;
+}
+.wave-start:focus-visible,
+.drawer-tab:focus-visible,
+.playback button:focus-visible,
+.playback select:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
 }
 .overlay.victory h1 {
   color: #5dffb0;
@@ -698,49 +804,40 @@ body,
   border-radius: 8px;
   cursor: pointer;
 }
-.towers {
+.bottom-bar {
   position: absolute;
-  top: 170px;
-  left: 12px;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
-  flex-direction: column;
-  width: 150px;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 370px);
-  box-sizing: border-box;
-  padding: 8px;
-  background: rgba(10, 20, 40, 0.9);
-  border: 1px solid #1f8fff55;
-  border-radius: 8px;
-  backdrop-filter: blur(6px);
-}
-.towers-heading {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 0 2px 6px;
-  font-size: 11px;
-  color: #9fb8dc;
-}
-.towers-heading strong {
-  color: #4dd2ff;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.tower-list {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  min-height: 0;
-  overflow-y: auto;
+  box-sizing: border-box;
+  height: var(--bar-height);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: rgba(5, 14, 30, 0.97);
+  border-top: 1px solid #1f8fff88;
+}
+.towers {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 .towers button {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  padding: 8px 10px;
+  box-sizing: border-box;
+  min-width: 76px;
+  min-height: 68px;
+  padding: 4px;
   color: #cfe6ff;
   background: rgba(10, 20, 40, 0.8);
   border: 1px solid #1f8fff66;
@@ -748,15 +845,16 @@ body,
   cursor: pointer;
 }
 .towers button i {
-  width: 22px;
-  height: 22px;
-  margin-bottom: 4px;
+  width: 12px;
+  height: 12px;
+  margin-bottom: 2px;
   border-radius: 50%;
   background: var(--c);
   box-shadow: 0 0 10px var(--c);
 }
 .towers button small {
   color: #7c93b5;
+  font-size: 10px;
 }
 .towers button.active {
   border-color: #ffd34d;
@@ -767,10 +865,62 @@ body,
 }
 .towers button .unaffordable {
   color: #ff9a89;
+  font-size: 9px;
+  line-height: 1;
 }
 .towers button:focus-visible {
   outline: 2px solid #fff;
   outline-offset: -3px;
+}
+.playback {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.playback button,
+.playback select {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  color: #cfe6ff;
+  background: #10233e;
+  border: 1px solid #1f8fff88;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.playback .play-toggle {
+  color: #05190e;
+  background: #4dff9a;
+  border-color: #4dff9a;
+  font-size: 18px;
+}
+.playback .reset-button {
+  font-size: 20px;
+}
+.playback .play-toggle.running {
+  color: #fff;
+  background: #596575;
+  border-color: #8491a1;
+}
+.playback .play-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.playback select {
+  max-width: 76px;
+  padding: 0 4px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 .toast {
   position: absolute;
@@ -785,9 +935,7 @@ body,
   pointer-events: none;
 }
 .camera-info {
-  position: absolute;
-  left: 12px;
-  bottom: 96px;
+  margin-top: 10px;
   padding: 6px 8px;
   color: #cfe6ff;
   background: rgba(10, 20, 40, 0.9);
@@ -802,10 +950,8 @@ body,
   white-space: pre-wrap;
 }
 .controls {
-  position: absolute;
-  left: 12px;
-  bottom: 40px;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .controls button {
@@ -831,16 +977,11 @@ body,
   background: rgba(255, 211, 77, 0.18);
 }
 .status {
-  position: absolute;
-  right: 12px;
-  bottom: 8px;
+  margin: 8px 0;
   font-size: 12px;
   color: #7c93b5;
 }
 .help {
-  position: absolute;
-  left: 12px;
-  bottom: 8px;
   font-size: 12px;
   color: #7c93b5;
 }
@@ -863,32 +1004,59 @@ body,
   color: #7c93b5;
 }
 @media (max-width: 700px) {
-  .time {
-    bottom: 90px;
-    max-width: calc(100% - 24px);
-    flex-wrap: wrap;
-    justify-content: flex-end;
+  .hud {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px;
   }
-  .camera-info {
-    bottom: 190px;
+  .stat {
+    min-width: 0;
+    padding: 6px;
   }
-  .panel {
-    top: auto;
-    bottom: 100px;
-    right: 12px;
-    width: 180px;
-  }
-  .towers {
-    width: 120px;
-  }
-  .panel {
-    bottom: 300px;
-  }
-  .help {
-    display: none;
+  .stat span {
+    font-size: 9px;
+    letter-spacing: 0.04em;
   }
   .stat b {
-    font-size: 16px;
+    font-size: 14px;
+  }
+  .wavebar {
+    top: 72px;
+  }
+  .towers {
+    gap: 4px;
+  }
+  .towers button {
+    min-width: 62px;
+  }
+  .towers .deselect {
+    position: sticky;
+    z-index: 1;
+    left: 0;
+    min-width: 44px;
+    background: #10233e;
+  }
+}
+@media (max-height: 440px) {
+  .wavebar {
+    max-width: calc(100% - 112px);
+  }
+}
+@media (max-height: 300px) {
+  .wavebar {
+    top: 62px;
+    gap: 3px;
+    padding: 4px 8px;
+  }
+  .countdown-paused {
+    display: none;
+  }
+  .wave-countdown strong {
+    font-size: 20px;
+  }
+  .countdown-track {
+    height: 4px;
   }
 }
 </style>

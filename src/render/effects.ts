@@ -117,6 +117,19 @@ export class EffectsRenderer {
     this.updateParticles(dt, camera);
   }
 
+  reset() {
+    for (const projectile of this.projectiles.values()) this.group.remove(projectile);
+    for (const beam of this.beams.values()) this.group.remove(beam);
+    for (const bolt of this.bolts) bolt.meshes.forEach((mesh) => this.group.remove(mesh));
+    this.projectiles.clear();
+    this.beams.clear();
+    this.bolts = [];
+    this.smokeDistance.clear();
+    this.pLife.fill(0);
+    this.pNext = 0;
+    this.hideAll();
+  }
+
   dispose() {
     this.shell.dispose();
     this.shellMats.forEach((material) => material.dispose());

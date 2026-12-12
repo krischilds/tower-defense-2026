@@ -56,3 +56,23 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  publish-web-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci
+      - run: npm run build -- --base=./
+      - run: dotnet publish WebHost/WebHost.csproj --configuration Release --output host-publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-web-host
+          path: host-publish
+          if-no-files-found: error

@@ -6,6 +6,31 @@ import { updateCombat } from '../src/sim/combat';
 import { World } from '../src/sim/world';
 
 describe('cannon projectiles', () => {
+  it('clears lingering effects on reset', () => {
+    const world = new World(Grid.fromMap({ id: 't', name: 't', rows: ['S.O'] }), 1000);
+    const effects = new EffectsRenderer((x, y, h) => new THREE.Vector3(x, h, y), () => new THREE.Vector3());
+    const camera = new THREE.PerspectiveCamera();
+    world.events.push({ type: 'hit', x: 1, y: 0, color: 0xffa84d, big: false });
+    world.events.push({ type: 'chain', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], color: 0xffffff });
+    effects.update(world, 0, camera);
+    expect(effects.group.children.length).toBeGreaterThan(2);
+    const sparks = effects.group.children.find(
+      (child) => child instanceof THREE.InstancedMesh
+        && child.material instanceof THREE.MeshBasicMaterial
+        && child.material.blending === THREE.AdditiveBlending,
+    );
+    if (!(sparks instanceof THREE.InstancedMesh)) throw new Error('Expected spark particles');
+    const matrix = new THREE.Matrix4();
+    sparks.getMatrixAt(0, matrix);
+    expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBeGreaterThan(0);
+    effects.reset();
+    effects.update(world, 0, camera);
+    expect(effects.group.children).toHaveLength(2);
+    sparks.getMatrixAt(0, matrix);
+    expect(new THREE.Vector3().setFromMatrixScale(matrix).x).toBe(0);
+    effects.dispose();
+  });
+
   it('renders blocked-tile impact bursts above the tile', () => {
     const world = new World(Grid.fromMap({ id: 't', name: 't', rows: ['S#O', '...'] }), 1000);
     const heights: number[] = [];

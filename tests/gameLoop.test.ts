@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameLoop } from '../src/core/gameLoop';
+import { SIM_STEP } from '../src/data/balance';
 
 const counter = () => {
   const s = { steps: 0, time: 0, update(dt: number) { this.steps++; this.time += dt; } };
@@ -43,5 +44,21 @@ describe('GameLoop', () => {
     l.paused = false;
     l.advance(30);
     expect(s.steps).toBeLessThanOrEqual(12);
+  });
+
+  it('clears accumulated time and pauses on reset without changing speed', () => {
+    const sim = counter();
+    const loop = new GameLoop(sim);
+    loop.paused = false;
+    loop.speed = 2;
+    loop.advance(SIM_STEP / 4);
+    loop.reset();
+    expect(loop.paused).toBe(true);
+    expect(loop.speed).toBe(2);
+    loop.paused = false;
+    loop.advance(SIM_STEP / 4);
+    expect(sim.steps).toBe(0);
+    loop.advance(SIM_STEP / 4);
+    expect(sim.steps).toBe(1);
   });
 });

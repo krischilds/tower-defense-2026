@@ -4,6 +4,11 @@ const PRESET_YAW = THREE.MathUtils.degToRad(0.28);
 const PRESET_PITCH = THREE.MathUtils.degToRad(79.54);
 const PRESET_DISTANCE = 25.56;
 const PRESET_DURATION = 0.8;
+const ROTATION_DURATION = 0.35;
+
+type CameraTransition =
+  | { kind: 'preset'; target: THREE.Vector3; yaw: number; yawDelta: number; pitch: number; distance: number; elapsed: number }
+  | { kind: 'rotation'; yaw: number; yawDelta: number; elapsed: number };
 
 /** Orbit-style RTS camera: yaw/pitch/distance around a pan target on the ground plane. */
 export class CameraController {
@@ -23,7 +28,7 @@ export class CameraController {
   private dragMoved = 0;
   private keys = new Set<string>();
   private pinchPrev: { dist: number; angle: number; cx: number; cy: number } | null = null;
-  private transition: { target: THREE.Vector3; yaw: number; yawDelta: number; pitch: number; distance: number; elapsed: number } | null = null;
+  private transition: CameraTransition | null = null;
 
   /** Called for a click/tap that wasn't a drag. */
   onTap: (clientX: number, clientY: number) => void = () => {};
@@ -61,9 +66,17 @@ export class CameraController {
     this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, this.minPitch, this.maxPitch);
   }
 
+  smoothRotate(dYaw: number) {
+    const targetYaw = this.transition?.kind === 'rotation'
+      ? this.transition.yaw + this.transition.yawDelta + dYaw
+      : this.yaw + dYaw;
+    this.transition = { kind: 'rotation', yaw: this.yaw, yawDelta: targetYaw - this.yaw, elapsed: 0 };
+  }
+
   topDownView() {
     const yawDelta = PRESET_YAW - this.yaw;
     this.transition = {
+      kind: 'preset',
       target: this.target.clone(),
       yaw: this.yaw,
       yawDelta: Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta)),
@@ -111,15 +124,20 @@ export class CameraController {
     if (this.transition) {
       const transition = this.transition;
       transition.elapsed += dt;
-      const progress = Math.min(transition.elapsed / PRESET_DURATION, 1);
+      const duration = transition.kind === 'preset' ? PRESET_DURATION : ROTATION_DURATION;
+      const progress = Math.min(transition.elapsed / duration, 1);
       const eased = progress * progress * (3 - 2 * progress);
-      this.target.copy(transition.target).multiplyScalar(1 - eased);
       this.yaw = transition.yaw + transition.yawDelta * eased;
-      this.pitch = THREE.MathUtils.lerp(transition.pitch, PRESET_PITCH, eased);
-      this.distance = THREE.MathUtils.lerp(transition.distance, PRESET_DISTANCE, eased);
+      if (transition.kind === 'preset') {
+        this.target.copy(transition.target).multiplyScalar(1 - eased);
+        this.pitch = THREE.MathUtils.lerp(transition.pitch, PRESET_PITCH, eased);
+        this.distance = THREE.MathUtils.lerp(transition.distance, PRESET_DISTANCE, eased);
+      }
       if (progress === 1) {
-        this.target.set(0, 0, 0);
-        this.yaw = PRESET_YAW;
+        if (transition.kind === 'preset') {
+          this.target.set(0, 0, 0);
+          this.yaw = PRESET_YAW;
+        }
         this.transition = null;
       }
     }
@@ -214,7 +232,7 @@ export class CameraController {
   };
 
   private keyDown = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if ((e.target as HTMLElement | null)?.closest?.('input, select, textarea, [contenteditable="true"]')) return;
     this.keys.add(e.code);
   };
   private keyUp = (e: KeyboardEvent) => this.keys.delete(e.code);

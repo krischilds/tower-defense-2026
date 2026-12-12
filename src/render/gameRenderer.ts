@@ -11,7 +11,7 @@ export interface RenderCallbacks {
   onHover(t: TileRef | null): void;
   onTap(t: TileRef | null): void;
   onFps(fps: number): void;
-  onCameraInfo(info: string): void;
+  onCameraInfo?(info: string): void;
   /** Called every rendered frame with real elapsed seconds, before drawing. */
   onFrame(dt: number): void;
 }
@@ -72,13 +72,16 @@ export class GameRenderer {
   }
 
   rotate(dYaw: number) {
-    this.controls.rotate(dYaw);
+    this.controls?.smoothRotate(dYaw);
   }
   topDownView() {
     this.controls?.topDownView();
   }
   zoom(f: number) {
     this.controls.zoom(f);
+  }
+  resetEffects() {
+    this.effects?.reset();
   }
   /** Exposed for diagnostics/tests. */
   get backendName() {
@@ -151,10 +154,12 @@ export class GameRenderer {
     const t = this.elapsed;
     this.cb.onFrame(dt);
     this.controls.update(dt);
-    const cameraInfo = this.controls.getDebugInfo();
-    if (cameraInfo !== this.lastCameraInfo) {
-      this.lastCameraInfo = cameraInfo;
-      this.cb.onCameraInfo(cameraInfo);
+    if (this.cb.onCameraInfo) {
+      const cameraInfo = this.controls.getDebugInfo();
+      if (cameraInfo !== this.lastCameraInfo) {
+        this.lastCameraInfo = cameraInfo;
+        this.cb.onCameraInfo(cameraInfo);
+      }
     }
     this.enemyView.sync(this.world.enemies, this.camera, t, this.world.time);
     this.field.aimTowers(this.world.allTowers(), dt);

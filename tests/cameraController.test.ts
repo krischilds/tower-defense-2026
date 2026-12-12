@@ -17,6 +17,71 @@ describe('CameraController top-down view', () => {
     controls.dispose();
   });
 
+  describe('CameraController button rotation', () => {
+    it.each([-1, 1])('smoothly rotates 45 degrees in direction %i without changing the view target', (direction) => {
+      vi.stubGlobal('window', new EventTarget());
+      const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
+      const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+      const controls = new CameraController(camera, element);
+      controls.pan(80, 40);
+      controls.zoom(0.8);
+      controls.update(0);
+      const initial = { yaw: controls.yaw, pitch: controls.pitch, distance: controls.distance, target: controls.target.clone(), position: camera.position.clone() };
+
+      controls.smoothRotate(direction * Math.PI / 4);
+      expect(controls.yaw).toBe(initial.yaw);
+      controls.update(0.175);
+      expect(controls.yaw).toBeCloseTo(initial.yaw + direction * Math.PI / 8);
+      expect(camera.position.distanceTo(initial.position)).toBeGreaterThan(0);
+      controls.update(0.175);
+      expect(controls.yaw).toBeCloseTo(initial.yaw + direction * Math.PI / 4);
+      expect(controls.pitch).toBe(initial.pitch);
+      expect(controls.distance).toBe(initial.distance);
+      expect(controls.target.equals(initial.target)).toBe(true);
+      controls.dispose();
+    });
+
+    it('accumulates repeated clicks and reverses smoothly', () => {
+      vi.stubGlobal('window', new EventTarget());
+      const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
+      const controls = new CameraController(new THREE.PerspectiveCamera(40, 1, 0.1, 200), element);
+      const initialYaw = controls.yaw;
+      controls.smoothRotate(Math.PI / 4);
+      controls.update(0.175);
+      const halfway = controls.yaw;
+      controls.smoothRotate(Math.PI / 4);
+      expect(controls.yaw).toBe(halfway);
+      controls.update(0.35);
+      expect(controls.yaw).toBeCloseTo(initialYaw + Math.PI / 2);
+      controls.smoothRotate(-Math.PI / 4);
+      controls.update(0.35);
+      expect(controls.yaw).toBeCloseTo(initialYaw + Math.PI / 4);
+      controls.smoothRotate(Math.PI / 4);
+      controls.update(0.175);
+      const beforeReverse = controls.yaw;
+      controls.smoothRotate(-Math.PI / 4);
+      expect(controls.yaw).toBe(beforeReverse);
+      controls.update(0.35);
+      expect(controls.yaw).toBeCloseTo(initialYaw + Math.PI / 4);
+      controls.dispose();
+    });
+
+    it.each(['rotate', 'zoom', 'pan'] as const)('interrupts button rotation when the user uses %s', (action) => {
+      vi.stubGlobal('window', new EventTarget());
+      const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
+      const controls = new CameraController(new THREE.PerspectiveCamera(40, 1, 0.1, 200), element);
+      controls.smoothRotate(Math.PI / 4);
+      controls.update(0.175);
+      if (action === 'rotate') controls.rotate(0.1);
+      if (action === 'zoom') controls.zoom(0.9);
+      if (action === 'pan') controls.pan(20, 10);
+      const yaw = controls.yaw;
+      controls.update(1);
+      expect(controls.yaw).toBe(yaw);
+      controls.dispose();
+    });
+  });
+
   it('restores the requested centered perspective and remains adjustable', () => {
     vi.stubGlobal('window', new EventTarget());
     const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
@@ -129,6 +194,22 @@ describe('CameraController top-down view', () => {
     expect(target.toArray()).not.toEqual([0, 0, 0]);
     controls.update(1);
     expect(controls.target.equals(target)).toBe(true);
+    controls.dispose();
+  });
+
+  it('does not move the camera when using a focused speed selector', () => {
+    const windowTarget = new EventTarget();
+    vi.stubGlobal('window', windowTarget);
+    const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
+    const controls = new CameraController(new THREE.PerspectiveCamera(40, 1, 0.1, 200), element);
+    const event = Object.assign(new Event('keydown'), { code: 'ArrowDown' });
+    Object.defineProperty(event, 'target', {
+      value: { tagName: 'SELECT', closest: (selector: string) => selector.includes('select') ? {} : null },
+    });
+
+    windowTarget.dispatchEvent(event);
+    controls.update(0.1);
+    expect(controls.target.toArray()).toEqual([0, 0, 0]);
     controls.dispose();
   });
 });

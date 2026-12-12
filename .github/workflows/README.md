@@ -37,6 +37,11 @@ The **build** job runs on Ubuntu and:
 
 The **deploy** job runs after a successful build for pushes to `master` or manual runs that select `dev`. Manual runs can select `dev` from any branch. It publishes the artifact using `actions/deploy-pages` and records the site URL in the `dev` environment. This is the only deployment target currently configured. Selecting `prod` does not deploy; when AWS is set up, add a separate job that uses the `prod` environment. Deployments use the `pages` concurrency group so a running deployment is not cancelled by a newer one.
 
+The independent **publish-web-host** job builds the frontend and publishes the
+.NET 10 host as the `dotnet-web-host` workflow artifact on every run. It does
+not deploy the artifact to AWS. See the [project README](../../README.md#net-web-host)
+for local hosting and server prerequisites.
+
 ## `deploy.yml` line by line
 
 The line numbers below refer to [`deploy.yml`](deploy.yml). YAML indentation groups settings under their parent; lines beginning with `-` are items in a list. Only relevant nonblank lines are listed.
