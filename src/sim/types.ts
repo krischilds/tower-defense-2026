@@ -11,6 +11,12 @@ export interface PlacedTower {
   invested: number;
   branch: string | null;
   level: number;
+  /** Seconds remaining in the construction phase. */
+  constructionRemaining: number;
+  /** Total construction duration for the in-progress level. */
+  constructionTotal: number;
+  /** True while the tower is being upgraded and cannot function. */
+  upgrading: boolean;
   priority: TargetPriority;
   /** Seconds until the next shot (projectile/missile/chain towers). */
   cooldown: number;

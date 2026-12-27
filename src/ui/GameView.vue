@@ -22,12 +22,13 @@ const mapIndex = 0;
 const map = MAPS[mapIndex];
 const world = new World(Grid.fromMap(map), STARTING_CREDITS);
 const loop = new GameLoop(world);
-const { drawerOpen, setDrawerOpen, togglePause, resetResume } = createMenuPause(loop, store);
+const { drawerOpen, setDrawerOpen, setPauseWhenMenuOpen, togglePause, resetResume } = createMenuPause(loop, store);
 const grid = world.grid;
 let game: GameRenderer | undefined;
 let rendererReady = false;
 let toastTimer: number | undefined;
 let outsidePointer: { id: number; x: number; y: number; distance: number; openedTower: boolean } | null = null;
+let displayedWorldVersion = world.version;
 
 store.currency = world.credits;
 store.totalWaves = world.waves.total;
@@ -47,7 +48,17 @@ const REASONS: Record<Extract<PlaceResult, { ok: false }>['reason'], string> = {
 };
 
 function onFrame(dt: number) {
+  const selected = store.selected;
+  const tower = selected ? world.towerAt(selected.x, selected.y) : undefined;
+  const previousLevel = tower?.upgrading ? tower.level : undefined;
   loop.advance(dt);
+  if (tower && previousLevel !== undefined && tower.level > previousLevel) {
+    store.selected = null;
+    game?.setSelected(null);
+  } else if (selected && (world.version !== displayedWorldVersion || tower?.upgrading)) {
+    store.revision++;
+  }
+  displayedWorldVersion = world.version;
   if (store.objectiveHealth !== world.coreHealth) store.objectiveHealth = world.coreHealth;
   if (store.currency !== world.credits) store.currency = world.credits;
   if (store.enemyCount !== world.enemies.length) store.enemyCount = world.enemies.length;
@@ -123,7 +134,7 @@ const selectedDescription = computed(() => {
 });
 const upgradeOptions = computed(() => {
   const tower = selectedTower.value;
-  if (!tower) return [];
+  if (!tower || tower.upgrading) return [];
   return getUpgradeBranches(tower.defId)
     .filter((branch) => !tower.branch || branch.id === tower.branch)
     .map((branch) => ({ branch, next: branch.levels[tower.level] }))
@@ -137,6 +148,7 @@ const UPGRADE_REASONS: Record<Extract<UpgradeResult, { ok: false }>['reason'], s
   'max-level': 'Tower is fully upgraded',
   'insufficient-funds': 'Not enough credits',
   'game-ended': 'The level has ended',
+  'already-upgrading': 'Tower is already under construction',
 };
 
 function upgrade(branchId: string) {
@@ -391,8 +403,17 @@ onBeforeUnmount(() => {
               >
                 <span v-for="level in upgradeLevelCount + 1" :key="level" :class="{ filled: level <= selectedTower.level + 1 }" />
               </div>
+              <div v-if="selectedTower.upgrading" class="construction-status" role="progressbar"
+                aria-label="Tower construction progress"
+                :aria-valuemin="0"
+                :aria-valuemax="selectedTower.constructionTotal"
+                :aria-valuenow="Math.max(0, selectedTower.constructionTotal - selectedTower.constructionRemaining)">
+                <strong>Building upgrade · {{ Math.ceil(selectedTower.constructionRemaining) }}s</strong>
+                <span>Tower offline during construction</span>
+                <i :style="{ width: `${(1 - selectedTower.constructionRemaining / selectedTower.constructionTotal) * 100}%` }" />
+              </div>
               <h3>Upgrades</h3>
-              <p v-if="selectedTower.level === 0" class="muted">Choose one path; choices are permanent.</p>
+              <p v-if="selectedTower.level === 0 && !selectedTower.upgrading" class="muted">Choose one path; choices are permanent.</p>
               <div v-if="upgradeOptions.length" class="upgrades">
                 <button v-for="{ branch, next } in upgradeOptions" :key="branch.id" :disabled="store.currency < next.cost" @click="upgrade(branch.id)">
                   <strong>{{ branch.name }} · Level {{ selectedTower.level + 2 }} · {{ next.cost }} credits</strong>
@@ -400,7 +421,7 @@ onBeforeUnmount(() => {
                   <span v-if="store.currency < next.cost">Not enough credits</span>
                 </button>
               </div>
-              <p v-else class="muted">Maximum upgrade level reached.</p>
+              <p v-else-if="!selectedTower.upgrading" class="muted">Maximum upgrade level reached.</p>
               <p class="muted">Targeting</p>
               <div class="prio">
                 <button v-for="p in PRIORITIES" :key="p" :class="{ active: selectedTower.priority === p }" @click="setPriority(p)">{{ p }}</button>
@@ -414,6 +435,18 @@ onBeforeUnmount(() => {
             <p v-else class="muted">{{ store.placing ? 'Click a tile to build.' : 'Select a tower from the bottom bar, or click a tile.' }}</p>
             <p v-if="store.hovered" class="muted">Hover: ({{ store.hovered.x }}, {{ store.hovered.y }}) · {{ store.hovered.type }}</p>
             <label class="toggle"><input type="checkbox" :checked="store.showPath" @change="togglePath" /> Show enemy route (P)</label>
+          </section>
+
+          <section class="drawer-section" aria-label="Menu settings">
+            <h3>Menu settings</h3>
+            <label class="toggle">
+              <input
+                type="checkbox"
+                :checked="store.pauseWhenMenuOpen"
+                @change="setPauseWhenMenuOpen(($event.target as HTMLInputElement).checked)"
+              />
+              Pause when menu is open
+            </label>
           </section>
 
           <section class="drawer-section" aria-label="Camera controls">
@@ -673,6 +706,28 @@ body,
 .upgrade-levels span.filled {
   border-color: #ffd34d;
   background: #ffd34d;
+}
+.construction-status {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid #ffd34d88;
+  border-radius: 6px;
+  background: rgba(255, 211, 77, 0.08);
+  overflow: hidden;
+}
+.construction-status span {
+  color: #ffb84d;
+  font-size: 12px;
+}
+.construction-status i {
+  display: block;
+  height: 4px;
+  min-width: 0;
+  border-radius: 2px;
+  background: #ffd34d;
+  transition: width 100ms linear;
 }
 .upgrades {
   display: grid;

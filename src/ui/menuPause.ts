@@ -5,6 +5,7 @@ interface PauseState {
   paused: boolean;
   defeated: boolean;
   victory: boolean;
+  pauseWhenMenuOpen?: boolean;
 }
 
 export function createMenuPause(loop: GameLoop, state: PauseState) {
@@ -15,11 +16,31 @@ export function createMenuPause(loop: GameLoop, state: PauseState) {
     if (drawerOpen.value === open) return;
     drawerOpen.value = open;
     if (open) {
+      if (state.pauseWhenMenuOpen !== false) {
+        resumeAfterMenu = !loop.paused;
+        loop.paused = true;
+        state.paused = true;
+      } else {
+        resumeAfterMenu = false;
+      }
+    } else {
+      if (resumeAfterMenu && !state.defeated && !state.victory) {
+        loop.paused = false;
+        state.paused = false;
+      }
+      resumeAfterMenu = false;
+    }
+  }
+
+  function setPauseWhenMenuOpen(enabled: boolean) {
+    state.pauseWhenMenuOpen = enabled;
+    if (!drawerOpen.value) return;
+    if (enabled) {
       resumeAfterMenu = !loop.paused;
       loop.paused = true;
       state.paused = true;
-    } else {
-      if (resumeAfterMenu && !state.defeated && !state.victory) {
+    } else if (resumeAfterMenu) {
+      if (!state.defeated && !state.victory) {
         loop.paused = false;
         state.paused = false;
       }
@@ -37,5 +58,5 @@ export function createMenuPause(loop: GameLoop, state: PauseState) {
     resumeAfterMenu = false;
   }
 
-  return { drawerOpen, setDrawerOpen, togglePause, resetResume };
+  return { drawerOpen, setDrawerOpen, setPauseWhenMenuOpen, togglePause, resetResume };
 }

@@ -1,4 +1,4 @@
-name: Build and deploy
+name: Build and package
 
 on:
   push:
@@ -6,15 +6,6 @@ on:
   pull_request:
     branches: [master, 'release*', 'release*/**']
   workflow_dispatch:
-    inputs:
-      environment:
-        description: Choose the target; prod deployment is not configured yet
-        required: true
-        type: choice
-        options:
-          - dev
-          - prod
-        default: dev
 
 permissions:
   contents: read
@@ -31,31 +22,6 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build -- --base=./
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-  deploy:
-    if: >-
-      github.event_name != 'pull_request' &&
-      (
-        (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
-        (github.event_name == 'workflow_dispatch' && inputs.environment == 'dev')
-      )
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    environment:
-      name: dev
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
 
   publish-web-host:
     runs-on: ubuntu-latest

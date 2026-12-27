@@ -65,6 +65,8 @@ export type CombatStats = Pick<TowerDef, 'damage' | 'fireRate' | 'range' | 'armo
 
 export interface UpgradeLevel {
   cost: number;
+  /** Seconds required to construct this upgrade. */
+  buildTime: number;
   description: string;
   stats: Partial<CombatStats>;
 }
@@ -79,26 +81,26 @@ export interface UpgradeBranch {
 export const TOWER_UPGRADES: Record<string, UpgradeBranch[]> = {
   cannon: [
     { id: 'siege', name: 'Siege', color: 0xffd05a, levels: [
-      { cost: 60, description: 'Wider splash and longer range for clustered enemies.', stats: { splash: 1.4, range: 4 } },
-      { cost: 110, description: 'Larger blast and stronger shells.', stats: { splash: 1.9, damage: 38 } },
+      { cost: 60, buildTime: 4, description: 'Wider splash and longer range for clustered enemies.', stats: { splash: 1.4, range: 4 } },
+      { cost: 110, buildTime: 7, description: 'Larger blast and stronger shells.', stats: { splash: 1.9, damage: 38 } },
     ] },
   ],
   laser: [
     { id: 'lance', name: 'Lance', color: 0xffa0d4, levels: [
-      { cost: 65, description: 'Long-range beam penetrates armor.', stats: { range: 4, armorPierce: 0.6 } },
-      { cost: 120, description: 'Extended range and full armor penetration.', stats: { range: 5, armorPierce: 1 } },
+      { cost: 65, buildTime: 4, description: 'Long-range beam penetrates armor.', stats: { range: 4, armorPierce: 0.6 } },
+      { cost: 120, buildTime: 7, description: 'Extended range and full armor penetration.', stats: { range: 5, armorPierce: 1 } },
     ] },
   ],
   tesla: [
     { id: 'storm', name: 'Storm', color: 0xa999ff, levels: [
-      { cost: 75, description: 'Chains to more enemies over longer distances.', stats: { chainCount: 6, chainRange: 2.3 } },
-      { cost: 130, description: 'More jumps with reduced damage falloff.', stats: { chainCount: 8, chainFalloff: 0.9 } },
+      { cost: 75, buildTime: 4, description: 'Chains to more enemies over longer distances.', stats: { chainCount: 6, chainRange: 2.3 } },
+      { cost: 130, buildTime: 7, description: 'More jumps with reduced damage falloff.', stats: { chainCount: 8, chainFalloff: 0.9 } },
     ] },
   ],
   missile: [
     { id: 'warhead', name: 'Warhead', color: 0xff844d, levels: [
-      { cost: 110, description: 'Stronger warheads, longer range, and one return pass after a miss.', stats: { damage: 75, range: 5 } },
-      { cost: 180, description: 'More devastating warheads with improved armor penetration.', stats: { damage: 100, armorPierce: 0.75 } },
+      { cost: 110, buildTime: 4, description: 'Stronger warheads, longer range, and one return pass after a miss.', stats: { damage: 75, range: 5 } },
+      { cost: 180, buildTime: 7, description: 'More devastating warheads with improved armor penetration.', stats: { damage: 100, armorPierce: 0.75 } },
     ] },
   ],
 };
@@ -112,9 +114,10 @@ export function getEffectiveTowerDef(tower: { defId: string; branch: string | nu
   const base = getTowerDef(tower.defId);
   if (tower.level === 0 && tower.branch === null) return base;
   const branch = getUpgradeBranches(tower.defId).find((b) => b.id === tower.branch);
-  if (!branch || !Number.isInteger(tower.level) || tower.level < 1 || tower.level > branch.levels.length) {
+  if (!branch || !Number.isInteger(tower.level) || tower.level < 0 || tower.level > branch.levels.length) {
     throw new Error(`Invalid upgrade state for tower '${tower.defId}'`);
   }
+  if (tower.level === 0) return base;
   const result = { ...base, color: branch.color };
   for (const level of branch.levels.slice(0, tower.level)) Object.assign(result, level.stats);
   return result;

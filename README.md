@@ -92,4 +92,4 @@ npm run preview   # Preview the production build
 
 The simulation rules are kept separate from rendering and the UI. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details and planned milestones, including local API and database development.
 
-For GitHub Pages deployment, see the [workflow README](.github/workflows/README.md).
+For CI and host packaging, see the [workflow README](.github/workflows/README.md).

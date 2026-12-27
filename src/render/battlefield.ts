@@ -9,6 +9,15 @@ const TILE = 1;
 const GAP = 0.06;
 const TILE_H = 0.2;
 const BLOCK_H = 0.9;
+const CONSTRUCTION_BAR_WIDTH = 1;
+const CONSTRUCTION_COLOR = new THREE.Color(0xff9d1c);
+
+interface ConstructionVisual {
+  bar: THREE.Group;
+  fill: THREE.Mesh;
+  glow: THREE.MeshStandardMaterial;
+  baseColor: THREE.Color;
+}
 
 const COLORS: Record<TileType, number> = {
   buildable: 0x16263d,
@@ -30,6 +39,7 @@ export class Battlefield {
   private ghost = new THREE.Group();
   private ghostKey = '';
   private heads = new Map<number, THREE.Object3D>();
+  private constructionIndicators = new Map<number, ConstructionVisual>();
   private rangeRing: THREE.Mesh;
   private hover: THREE.Mesh;
   private select: THREE.Mesh;
@@ -91,7 +101,7 @@ export class Battlefield {
       materials.forEach((material) => material.dispose());
       this.ghost.clear();
       const def = getTowerDef(defId);
-      this.ghost.add(this.makeTowerMesh(def.kind, valid ? def.color : 0xff3333, 0.45));
+      this.ghost.add(this.makeTowerMesh(def.kind, valid ? def.color : 0xff3333, 0.45).group);
       this.ghostKey = key;
     }
     this.ghost.position.copy(this.tileToWorld(t.x, t.y, TILE_H));
@@ -99,11 +109,21 @@ export class Battlefield {
   }
 
   syncTowers(towers: PlacedTower[]) {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.towerGroup.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      geometries.add(child.geometry);
+      for (const material of Array.isArray(child.material) ? child.material : [child.material]) materials.add(material);
+    });
+    geometries.forEach((geometry) => geometry.dispose());
+    materials.forEach((material) => material.dispose());
     this.towerGroup.clear();
     this.heads.clear();
+    this.constructionIndicators.clear();
     for (const t of towers) {
       const def = getEffectiveTowerDef(t);
-      const m = this.makeTowerMesh(def.kind, def.color, 1);
+      const { group: m, glow } = this.makeTowerMesh(def.kind, def.color, 1);
       for (let level = 0; level < t.level; level++) {
         const ring = new THREE.Mesh(
           new THREE.TorusGeometry(0.3 + level * 0.05, 0.035, 6, 16),
@@ -115,8 +135,34 @@ export class Battlefield {
       }
       m.position.copy(this.tileToWorld(t.x, t.y, TILE_H));
       m.userData.head.rotation.y = t.aim;
+      const { bar, fill } = this.makeConstructionIndicator();
+      m.add(bar);
+      this.constructionIndicators.set(t.id, { bar, fill, glow, baseColor: glow.color.clone() });
       this.heads.set(t.id, m.userData.head as THREE.Object3D);
       this.towerGroup.add(m);
+    }
+  }
+
+  syncConstruction(towers: readonly PlacedTower[], camera: THREE.Camera, time: number) {
+    for (const tower of towers) {
+      const visual = this.constructionIndicators.get(tower.id);
+      if (!visual) continue;
+      visual.bar.visible = tower.upgrading;
+      if (!tower.upgrading) {
+        visual.glow.color.copy(visual.baseColor);
+        visual.glow.emissive.copy(visual.baseColor);
+        visual.glow.emissiveIntensity = 0.3;
+        continue;
+      }
+      const progress = THREE.MathUtils.clamp(1 - tower.constructionRemaining / tower.constructionTotal, 0, 1);
+      visual.fill.visible = progress > 0;
+      visual.fill.scale.x = progress;
+      visual.bar.quaternion.copy(camera.quaternion);
+      visual.bar.position.set(0, 0.65, 0).applyQuaternion(camera.quaternion);
+      const pulse = 0.5 + 0.5 * Math.sin(time * Math.PI);
+      visual.glow.color.lerpColors(visual.baseColor, CONSTRUCTION_COLOR, 0.35 + pulse * 0.65);
+      visual.glow.emissive.copy(CONSTRUCTION_COLOR);
+      visual.glow.emissiveIntensity = 0.4 + pulse * 1.4;
     }
   }
 
@@ -220,7 +266,27 @@ export class Battlefield {
     }
     g.userData.head = head;
     g.add(base, core, head);
-    return g;
+    return { group: g, glow };
+  }
+
+  private makeConstructionIndicator() {
+    const bar = new THREE.Group();
+    bar.name = 'construction-bar';
+    const background = new THREE.Mesh(
+      new THREE.PlaneGeometry(CONSTRUCTION_BAR_WIDTH + 0.1, 0.22),
+      new THREE.MeshBasicMaterial({ color: 0x050810, depthTest: false }),
+    );
+    background.renderOrder = 20;
+    const fill = new THREE.Mesh(
+      new THREE.PlaneGeometry(CONSTRUCTION_BAR_WIDTH, 0.12).translate(CONSTRUCTION_BAR_WIDTH / 2, 0, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffd34d, depthTest: false }),
+    );
+    fill.name = 'construction-progress';
+    fill.position.set(-CONSTRUCTION_BAR_WIDTH / 2, 0, 0.001);
+    fill.renderOrder = 21;
+    bar.add(background, fill);
+    bar.visible = false;
+    return { bar, fill };
   }
   setSelected(t: TileRef | null) {
     this.place(this.select, t);
@@ -261,7 +327,7 @@ export class Battlefield {
     shape.holes.push(hole);
     const geo = new THREE.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false });
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: true });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 10;
     return mesh;
@@ -277,13 +343,6 @@ export class Battlefield {
     base.position.y = -0.17;
     this.group.add(base);
 
-    // Glowing rim
-    const rim = new THREE.Mesh(
-      new THREE.BoxGeometry(w + 0.2, 0.06, h + 0.2),
-      new THREE.MeshBasicMaterial({ color: 0x1f8fff }),
-    );
-    rim.position.y = -0.3;
-    this.group.add(rim);
   }
 
   private buildTiles() {

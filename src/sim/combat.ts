@@ -250,6 +250,11 @@ export function updateCombat(world: World, dt: number) {
   const flightTimes = new Map<number, number>();
 
   for (const tower of world.allTowers()) {
+    if (tower.upgrading) {
+      tower.firing = false;
+      tower.targetId = null;
+      continue;
+    }
     const def = getEffectiveTowerDef(tower);
     tower.firing = false;
 

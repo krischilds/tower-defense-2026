@@ -162,7 +162,6 @@ export class GameRenderer {
       }
     }
     this.enemyView.sync(this.world.enemies, this.camera, t, this.world.time);
-    this.field.aimTowers(this.world.allTowers(), dt);
     this.effects.update(this.world, dt, this.camera);
     if (this.seenVersion !== this.world.version) {
       this.seenVersion = this.world.version;
@@ -171,6 +170,8 @@ export class GameRenderer {
       this.field.setPathVisible(this.showPath);
       this.refreshHover();
     }
+    this.field.aimTowers(this.world.allTowers(), dt);
+    this.field.syncConstruction(this.world.allTowers(), this.camera, this.world.time);
     this.field.update(t);
     this.renderer.render(this.scene, this.camera);
 

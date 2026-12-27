@@ -14,6 +14,7 @@ export const useGameStore = defineStore('game', {
     selected: null as Tile | null,
     placing: null as string | null,
     showPath: true,
+    pauseWhenMenuOpen: true,
     message: '',
     paused: true,
     speed: 1,

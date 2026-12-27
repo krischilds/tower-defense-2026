@@ -63,4 +63,32 @@ describe('menu pause', () => {
     expect(loop.paused).toBe(true);
     expect(state.paused).toBe(true);
   });
+
+  it('does not pause for the menu when pauseWhenMenuOpen is disabled', () => {
+    const loop = new GameLoop({ update: vi.fn() });
+    const state = { paused: true, defeated: false, victory: false, pauseWhenMenuOpen: false };
+    const menu = createMenuPause(loop, state);
+
+    menu.togglePause();
+    menu.setDrawerOpen(true);
+    loop.advance(0.1);
+    expect(state.paused).toBe(false);
+    expect(loop.paused).toBe(false);
+
+    menu.setDrawerOpen(false);
+    expect(loop.paused).toBe(false);
+  });
+
+  it('can turn menu pausing off while the menu is open', () => {
+    const loop = new GameLoop({ update: vi.fn() });
+    const state = { paused: true, defeated: false, victory: false, pauseWhenMenuOpen: true };
+    const menu = createMenuPause(loop, state);
+
+    menu.togglePause();
+    menu.setDrawerOpen(true);
+    expect(loop.paused).toBe(true);
+    menu.setPauseWhenMenuOpen(false);
+    expect(loop.paused).toBe(false);
+    expect(state.paused).toBe(false);
+  });
 });

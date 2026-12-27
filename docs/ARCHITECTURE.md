@@ -28,7 +28,7 @@ pinch zoom + twist rotate, tap selects. Keyboard: WASD/arrows pan, Q/E rotate.
 `npm run dev`, `npm run build` (type-check + bundle), `npm test`.
 
 ## Deployment
-Set the repository's Pages source to **GitHub Actions** in Settings → Pages. Pushes to `master` test, build, and deploy to GitHub Pages using `dev`; pushes to branches beginning with `release` test and build without deploying. Manual runs can select `dev` from any branch, with `dev` as the default. Selecting `prod` currently does not deploy because AWS is not configured; add an AWS deployment job using the `prod` environment when ready. Pull requests targeting either track test and build without deploying. The deployment build uses relative asset paths so it works under the repository's Pages URL.
+GitHub Actions tests and builds the frontend and produces a `dotnet-web-host` artifact containing the published .NET host and frontend. It runs on pushes to `master` or branches beginning with `release`, pull requests targeting those branches, and manual runs. The workflow does not deploy the artifact. See the [workflow README](../.github/workflows/README.md) for details.
 
 ## Pathfinding & placement (Milestone 2)
 - `sim/pathfinding.ts`: Dijkstra distance field from the objective (8-directional, no diagonal corner cutting). One `FlowField` serves every enemy (step to lowest-distance neighbour), so recomputing it reroutes all enemies. Distances use Float64 - Float32 rounding corrupts Dijkstra's stale-entry check.
@@ -72,8 +72,8 @@ Set the repository's Pages source to **GitHub Actions** in Settings → Pages. P
 3. **Run and test the full stack locally:** Run the API and PostgreSQL with Docker Compose and persist database data in a
    named volume. Run Vite locally with a development proxy to the API. Add API integration tests against PostgreSQL,
    including migration and persistence checks, alongside the existing frontend tests.
-4. **Automate CI:** Use GitHub Actions to build and test the frontend and backend and build the API Docker image. Preserve
-   the existing GitHub Pages deployment; publishing a container image can be added separately.
+4. **Automate CI:** Use GitHub Actions to build and test the frontend and backend and build the API Docker image.
+   Publishing a container image can be added separately.
 5. **Deploy later:** After the application works locally and CI is reliable, plan AWS deployment, potentially using EC2
    and Docker containers. AWS is not required for the preceding milestones.
 

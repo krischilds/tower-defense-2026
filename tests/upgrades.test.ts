@@ -9,6 +9,10 @@ function makeWorld(credits = 1000) {
   return world;
 }
 
+function finishConstruction(world: World, seconds: number) {
+  for (let elapsed = 0; elapsed < seconds; elapsed += 1 / 60) world.update(1 / 60);
+}
+
 describe('tower upgrades', () => {
   it('provides one upgrade path with sequential levels for every tower', () => {
     for (const def of TOWERS) {
@@ -16,7 +20,8 @@ describe('tower upgrades', () => {
       expect(paths).toHaveLength(1);
       for (const path of paths) {
         expect(path.levels).toHaveLength(2);
-        expect(path.levels.every((level) => level.cost > 0 && level.description.length > 0)).toBe(true);
+        expect(path.levels.every((level) => level.cost > 0 && level.buildTime > 0 && level.description.length > 0)).toBe(true);
+        expect(path.levels[1].buildTime).toBeGreaterThan(path.levels[0].buildTime);
         const stats = getEffectiveTowerDef({ defId: def.id, branch: path.id, level: 2 });
         expect(stats).not.toEqual(def);
       }
@@ -30,10 +35,14 @@ describe('tower upgrades', () => {
     const version = w.version;
     expect(w.upgradeTower(5, 1, 'siege')).toEqual({ ok: true });
     expect(w.version).toBe(version + 1);
+    expect(t).toMatchObject({ level: 0, branch: 'siege', upgrading: true, constructionRemaining: 4 });
+    finishConstruction(w, 4);
     expect(t).toMatchObject({ level: 1, branch: 'siege', invested: 110 });
+    expect(t.upgrading).toBe(false);
     expect(w.credits).toBe(890);
     expect(getEffectiveTowerDef(t)).toMatchObject({ range: 4, splash: 1.4 });
     expect(w.upgradeTower(5, 1, 'siege')).toEqual({ ok: true });
+    finishConstruction(w, 7);
     expect(t.level).toBe(2);
     expect(getEffectiveTowerDef(t)).toMatchObject({ range: 4, splash: 1.9, damage: 38 });
     expect(w.upgradeTower(5, 1, 'siege')).toEqual({ ok: false, reason: 'max-level' });
@@ -55,10 +64,26 @@ describe('tower upgrades', () => {
     expect(w.upgradeTower(5, 1, 'siege')).toEqual({ ok: false, reason: 'game-ended' });
   });
 
+  it('does not function or accept another upgrade while under construction', () => {
+    const w = makeWorld();
+    w.placeTower('laser', 5, 1);
+    expect(w.upgradeTower(5, 1, 'lance')).toEqual({ ok: true });
+    const tower = w.towerAt(5, 1)!;
+    expect(w.upgradeTower(5, 1, 'lance')).toEqual({ ok: false, reason: 'already-upgrading' });
+    const enemy = w.spawnEnemy('tank', { x: 5, y: 0 });
+    enemy.health = enemy.maxHealth = 1000;
+    w.update(1);
+    expect(enemy.health).toBe(1000);
+    expect(tower.level).toBe(0);
+    finishConstruction(w, 3);
+    expect(tower.level).toBe(1);
+  });
+
   it('uses upgraded laser damage and armor penetration during combat', () => {
     const w = makeWorld();
     w.placeTower('laser', 5, 1);
     expect(w.upgradeTower(5, 1, 'lance').ok).toBe(true);
+    finishConstruction(w, 4);
     const enemy = w.spawnEnemy('tank', { x: 5, y: 0 });
     enemy.health = enemy.maxHealth = 1000;
     w.update(1 / 60);
@@ -69,6 +94,7 @@ describe('tower upgrades', () => {
     const w = makeWorld();
     w.placeTower('cannon', 5, 1);
     expect(w.upgradeTower(5, 1, 'siege').ok).toBe(true);
+    finishConstruction(w, 4);
     w.spawnEnemy('tank', { x: 5, y: 0 });
     for (let i = 0; i < 60 && w.projectiles.length === 0; i++) w.update(1 / 60);
     expect(w.projectiles[0]).toMatchObject({ damage: 25, splash: 1.4, pierce: 0.5 });
@@ -78,6 +104,7 @@ describe('tower upgrades', () => {
     const w = makeWorld();
     w.placeTower('tesla', 5, 1);
     expect(w.upgradeTower(5, 1, 'storm').ok).toBe(true);
+    finishConstruction(w, 4);
     const enemies = [3, 3.5, 4, 4.5, 5, 5.5].map((x) => w.spawnEnemy('tank', { x, y: 0 }));
     w.update(1 / 60);
     expect(enemies.every((enemy) => enemy.health < enemy.maxHealth)).toBe(true);
@@ -87,7 +114,9 @@ describe('tower upgrades', () => {
     const w = makeWorld();
     w.placeTower('missile', 5, 1);
     expect(w.upgradeTower(5, 1, 'warhead').ok).toBe(true);
+    finishConstruction(w, 4);
     expect(w.upgradeTower(5, 1, 'warhead').ok).toBe(true);
+    finishConstruction(w, 7);
     w.spawnEnemy('tank', { x: 5, y: 0 });
     for (let i = 0; i < 60 && w.projectiles.length === 0; i++) w.update(1 / 60);
     expect(w.projectiles[0]).toMatchObject({ kind: 'missile', damage: 100, splash: 2, pierce: 0.75 });

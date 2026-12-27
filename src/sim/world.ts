@@ -19,7 +19,7 @@ export type PlaceFailure =
   | 'insufficient-funds';
 
 export type PlaceResult = { ok: true; tower: PlacedTower } | { ok: false; reason: PlaceFailure };
-export type UpgradeResult = { ok: true } | { ok: false; reason: 'no-tower' | 'invalid-branch' | 'branch-locked' | 'max-level' | 'insufficient-funds' | 'game-ended' };
+export type UpgradeResult = { ok: true } | { ok: false; reason: 'no-tower' | 'invalid-branch' | 'branch-locked' | 'max-level' | 'insufficient-funds' | 'game-ended' | 'already-upgrading' };
 
 export type GameStatus = 'playing' | 'defeat' | 'victory';
 
@@ -95,7 +95,7 @@ export class World {
     if (bad) return { ok: false, reason: bad };
     if (this.credits < def.cost) return { ok: false, reason: 'insufficient-funds' };
     this.credits -= def.cost;
-    const tower: PlacedTower = { id: this.nextId++, defId, x, y, invested: def.cost, branch: null, level: 0, priority: 'first', cooldown: 0, targetId: null, aim: 0, firing: false };
+    const tower: PlacedTower = { id: this.nextId++, defId, x, y, invested: def.cost, branch: null, level: 0, priority: 'first', cooldown: 0, targetId: null, aim: 0, firing: false, constructionRemaining: 0, constructionTotal: 0, upgrading: false };
     this.towers.set(`${x},${y}`, tower);
     this.refresh();
     return { ok: true, tower };
@@ -105,6 +105,7 @@ export class World {
     if (this.status !== 'playing') return { ok: false, reason: 'game-ended' };
     const tower = this.towerAt(x, y);
     if (!tower) return { ok: false, reason: 'no-tower' };
+    if (tower.upgrading) return { ok: false, reason: 'already-upgrading' };
     const branch = getUpgradeBranches(tower.defId).find((b) => b.id === branchId);
     if (!branch) return { ok: false, reason: 'invalid-branch' };
     if (tower.branch !== null && tower.branch !== branchId) return { ok: false, reason: 'branch-locked' };
@@ -114,7 +115,12 @@ export class World {
     this.credits -= next.cost;
     tower.invested += next.cost;
     tower.branch = branchId;
-    tower.level++;
+    tower.constructionRemaining = next.buildTime;
+    tower.constructionTotal = next.buildTime;
+    tower.upgrading = true;
+    tower.cooldown = 0;
+    tower.targetId = null;
+    tower.firing = false;
     this.version++;
     return { ok: true };
   }
@@ -160,6 +166,18 @@ export class World {
   update(dt: number) {
     if (this.status !== 'playing') return;
     this.time += dt;
+    let constructionChanged = false;
+    for (const tower of this.allTowers()) {
+      if (!tower.upgrading) continue;
+      tower.constructionRemaining = Math.max(0, tower.constructionRemaining - dt);
+      if (tower.constructionRemaining > 0) continue;
+      tower.level++;
+      tower.upgrading = false;
+      tower.constructionTotal = 0;
+      tower.cooldown = 0;
+      constructionChanged = true;
+    }
+    if (constructionChanged) this.version++;
 
     const arrived: Enemy[] = [];
     for (const e of this.enemies) if (this.moveEnemy(e, getEnemyDef(e.defId).speed * dt)) arrived.push(e);

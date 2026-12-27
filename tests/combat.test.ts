@@ -44,7 +44,10 @@ describe('projectile obstacles', () => {
     const w = new World(Grid.fromMap(MAPS[0]), 1000);
     expect(w.grid.get(3, 9)?.type).toBe('blocked');
     expect(w.placeTower(kind, start, 9).ok).toBe(true);
-    if (upgraded) expect(w.upgradeTower(start, 9, 'warhead').ok).toBe(true);
+    if (upgraded) {
+      expect(w.upgradeTower(start, 9, 'warhead').ok).toBe(true);
+      run(w, 5);
+    }
     const enemy = enemyAt(w, 'basic', target, 9);
     enemy.health = enemy.maxHealth = 1000;
     w.towerAt(start, 9)!.aim = target > start ? Math.PI / 2 : -Math.PI / 2;
@@ -100,6 +103,7 @@ describe('projectile obstacles', () => {
     const w = new World(Grid.fromMap(MAPS[0]), 1000);
     expect(w.placeTower('missile', 2, 9).ok).toBe(true);
     expect(w.upgradeTower(2, 9, 'warhead').ok).toBe(true);
+    run(w, 5);
     enemyAt(w, 'basic', 5, 9);
     w.towerAt(2, 9)!.aim = Math.PI / 2;
     updateCombat(w, 0);
@@ -369,7 +373,10 @@ describe('missile', () => {
   ])('makes a wide, gradual return at ($targetX, $targetY) with $upgrades upgrades', ({ targetX, targetY, upgrades }) => {
     const w = world(['S.............O', ...Array<string>(14).fill('...............')]);
     w.placeTower('missile', targetX - 4, 7);
-    for (let i = 0; i < upgrades; i++) expect(w.upgradeTower(targetX - 4, 7, 'warhead').ok).toBe(true);
+    for (let i = 0; i < upgrades; i++) {
+      expect(w.upgradeTower(targetX - 4, 7, 'warhead').ok).toBe(true);
+      run(w, i === 0 ? 5 : 8);
+    }
     const enemy = enemyAt(w, 'basic', targetX, 7);
     enemy.health = enemy.maxHealth = 1000;
     w.towerAt(targetX - 4, 7)!.aim = Math.PI / 2;
@@ -401,6 +408,7 @@ describe('missile', () => {
     const w = world(['S.............O', ...Array<string>(14).fill('...............')]);
     w.placeTower('missile', 4, 7);
     expect(w.upgradeTower(4, 7, 'warhead').ok).toBe(true);
+    run(w, 5);
     const enemy = enemyAt(w, 'basic', 8, 7);
     enemy.health = enemy.maxHealth = 1000;
     w.towerAt(4, 7)!.aim = Math.PI / 2;
@@ -427,6 +435,7 @@ describe('missile', () => {
     const w = world(['S.............O', ...Array<string>(14).fill('...............')]);
     w.placeTower('missile', 4, 7);
     expect(w.upgradeTower(4, 7, 'warhead').ok).toBe(true);
+    run(w, 5);
     const enemy = enemyAt(w, 'basic', 8, 7);
     w.towerAt(4, 7)!.aim = Math.PI / 2;
     updateCombat(w, 0);
