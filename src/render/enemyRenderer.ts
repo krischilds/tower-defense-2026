@@ -24,6 +24,18 @@ export class EnemyRenderer {
 
   constructor(private toWorld: (x: number, y: number, h: number) => THREE.Vector3) {}
 
+  dispose() {
+    const geometries = new Set<THREE.BufferGeometry>([this.barBg, this.barFill]);
+    const materials = new Set<THREE.Material>([this.bgMat, this.fillMat]);
+    this.group.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      geometries.add(object.geometry);
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+    });
+    geometries.forEach((geometry) => geometry.dispose());
+    materials.forEach((material) => material.dispose());
+  }
+
   sync(enemies: readonly Enemy[], camera: THREE.Camera, time: number, simTime: number) {
     const live = new Set<number>();
     for (const e of enemies) {

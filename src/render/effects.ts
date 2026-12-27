@@ -131,6 +131,8 @@ export class EffectsRenderer {
   }
 
   dispose() {
+    this.unitCyl.dispose();
+    this.mats.forEach((material) => material.dispose());
     this.shell.dispose();
     this.shellMats.forEach((material) => material.dispose());
     this.missileMats.forEach((material) => material.dispose());

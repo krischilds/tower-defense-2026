@@ -1,6 +1,6 @@
 # Neon Bastion
 
-Neon Bastion is a browser-based sci-fi tower defense game built with Vue, TypeScript, and Three.js. It requires a browser with WebGPU support.
+Neon Bastion is a browser-based sci-fi tower defense game built with Vue, TypeScript, and Three.js. You can browse the level list without WebGPU, but playing a level requires a browser with WebGPU support.
 
 ## Getting started
 
@@ -43,11 +43,15 @@ but does not deploy it to AWS.
 
 ## How to play
 
-The game starts paused so you can place towers before the first wave. Build on available tiles, defend the core from incoming enemies, and use credits from kills and cleared waves to build and upgrade your defenses. Towers cannot be placed if they block every route to the objective. Click a placed tower to inspect it, change its target priority, upgrade it, or sell it.
+Choose an unlocked level from the level list. There are five distinct levels; completing one unlocks the next and marks it with a checkmark. Completion is saved in this browser, not shared across browsers or devices. If saving fails, the game warns you and retains progress only for the current session.
+
+Each level starts fresh and paused so you can place towers before the first wave. After a level is completed, the game pauses, shows a completion message, and returns to the level list. Choose any unlocked level to play. Use **Return to levels** in the game menu to abandon the current run and choose another unlocked level. Build on available tiles, defend the core from incoming enemies, and use credits from kills and cleared waves to build and upgrade your defenses. Towers cannot be placed if they block every route to the objective. Click a placed tower to inspect it, change its target priority, upgrade it, or sell it.
+
+The game HUD shows the current level number, wave, and enemies remaining alongside your credits and core health.
 
 Select towers from the bottom bar. Use **None** to clear your selection and the adjacent playback controls to reset, start, pause, or change speed. Reset starts the level over paused, retaining your speed and camera settings. Clicking the paused wave countdown also starts or resumes play.
 
-Open the **Menu** tab on the right for tower details, camera controls, and settings. The game pauses while the menu is open and resumes on closing only if it was running before. Selecting a placed tower opens its details. Outside clicks close the drawer; clicking a tower keeps its details open. You can also close the drawer with the tab.
+Open the **Menu** tab on the right for tower details, camera controls, and settings. By default the game pauses while the menu is open and resumes on closing only if it was running before; this can be changed in menu settings. Selecting a placed tower opens its details. Outside clicks close the drawer; clicking a tower keeps its details open. You can also close the drawer with the tab.
 
 Use the speed selector to play at 0.1×, ¼×, ½×, 1×, 2×, 4×, or 10× speed.
 The wave countdown shows the time remaining before enemies arrive; it pauses with the game and can be skipped with **Send now** or N.

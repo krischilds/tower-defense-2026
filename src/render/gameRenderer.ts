@@ -35,6 +35,8 @@ export class GameRenderer {
   private fpsTime = 0;
   private lastCameraInfo = '';
   private resizeObs!: ResizeObserver;
+  private disposed = false;
+  private pointerLeave = () => this.cb.onHover(this.pickAt(-1e6, -1e6));
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -43,7 +45,12 @@ export class GameRenderer {
   ) {}
 
   async start() {
-    this.renderer = await createWebGPURenderer(this.canvas);
+    const renderer = await createWebGPURenderer(this.canvas);
+    if (this.disposed) {
+      renderer.dispose();
+      return;
+    }
+    this.renderer = renderer;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.scene.background = new THREE.Color(0x05070d);
     this.scene.fog = new THREE.Fog(0x05070d, 35, 80);
@@ -63,7 +70,7 @@ export class GameRenderer {
     this.controls = new CameraController(this.camera, this.canvas);
     this.controls.onHover = (x, y) => this.cb.onHover(this.pickAt(x, y));
     this.controls.onTap = (x, y) => this.cb.onTap(this.pickAt(x, y));
-    this.canvas.addEventListener('pointerleave', () => this.cb.onHover(this.pickAt(-1e6, -1e6)));
+    this.canvas.addEventListener('pointerleave', this.pointerLeave);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(this.canvas);
@@ -89,11 +96,16 @@ export class GameRenderer {
   }
 
   dispose() {
-    this.renderer.setAnimationLoop(null);
-    this.resizeObs.disconnect();
-    this.controls.dispose();
-    this.effects.dispose();
-    this.renderer.dispose();
+    if (this.disposed) return;
+    this.disposed = true;
+    this.renderer?.setAnimationLoop(null);
+    this.resizeObs?.disconnect();
+    this.canvas.removeEventListener('pointerleave', this.pointerLeave);
+    this.controls?.dispose();
+    this.field?.dispose();
+    this.enemyView?.dispose();
+    this.effects?.dispose();
+    this.renderer?.dispose();
   }
 
   private pickAt(clientX: number, clientY: number): TileRef | null {

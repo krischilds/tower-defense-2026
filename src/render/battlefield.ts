@@ -62,6 +62,18 @@ export class Battlefield {
     this.ghost.visible = false;
   }
 
+  dispose() {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.group.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      geometries.add(object.geometry);
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+    });
+    geometries.forEach((geometry) => geometry.dispose());
+    materials.forEach((material) => material.dispose());
+  }
+
   tileToWorld(x: number, y: number, h = TILE_H): THREE.Vector3 {
     return new THREE.Vector3(x - this.grid.width / 2 + 0.5, h, y - this.grid.height / 2 + 0.5);
   }

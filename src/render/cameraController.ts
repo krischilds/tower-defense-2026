@@ -44,7 +44,7 @@ export class CameraController {
     el.addEventListener('pointerup', this.up);
     el.addEventListener('pointercancel', this.up);
     el.addEventListener('wheel', this.wheel, { passive: false });
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('contextmenu', this.preventContextMenu);
     window.addEventListener('keydown', this.keyDown);
     window.addEventListener('keyup', this.keyUp);
     this.apply();
@@ -56,9 +56,12 @@ export class CameraController {
     this.el.removeEventListener('pointerup', this.up);
     this.el.removeEventListener('pointercancel', this.up);
     this.el.removeEventListener('wheel', this.wheel);
+    this.el.removeEventListener('contextmenu', this.preventContextMenu);
     window.removeEventListener('keydown', this.keyDown);
     window.removeEventListener('keyup', this.keyUp);
   }
+
+  private preventContextMenu = (event: Event) => event.preventDefault();
 
   rotate(dYaw: number, dPitch = 0) {
     this.transition = null;

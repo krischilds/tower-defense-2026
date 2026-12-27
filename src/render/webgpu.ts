@@ -14,7 +14,12 @@ export async function createWebGPURenderer(canvas: HTMLCanvasElement): Promise<T
   if (!adapter) throw new WebGPUUnavailableError('No suitable WebGPU adapter was found.');
 
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: false });
-  await renderer.init();
+  try {
+    await renderer.init();
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
 
   const backend = renderer.backend as unknown as { isWebGPUBackend?: boolean };
   if (!backend.isWebGPUBackend) {

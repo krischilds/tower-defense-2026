@@ -3,7 +3,8 @@
 ## Stack
 Vite + TypeScript (strict) + Vue 3/Pinia (UI overlay) + Three.js `WebGPURenderer` (`three/webgpu`) + Vitest.
 
-## WebGPU is mandatory
+## WebGPU is mandatory for gameplay
+The level selection screen loads independently of the game renderer and does not require WebGPU. The game view is loaded when a level is selected.
 `src/render/webgpu.ts` checks `navigator.gpu`, requests an adapter, constructs `WebGPURenderer({ forceWebGL: false })`,
 and after `init()` asserts `renderer.backend.isWebGPUBackend`. Three.js would otherwise silently fall back to WebGL2;
 we throw `WebGPUUnavailableError` and the UI shows a blocking "WebGPU required" screen instead.

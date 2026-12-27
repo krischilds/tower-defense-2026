@@ -1,8 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { Grid } from '../src/sim/grid';
 import { MAPS } from '../src/data/maps';
+import { computeFlowField } from '../src/sim/pathfinding';
 
 describe('Grid', () => {
+  it('provides distinct playable maps for all five levels', () => {
+    expect(MAPS).toHaveLength(5);
+    expect(new Set(MAPS.map((map) => map.id)).size).toBe(5);
+    expect(new Set(MAPS.map((map) => map.rows.join('\n'))).size).toBe(5);
+    for (const map of MAPS) {
+      const grid = Grid.fromMap(map);
+      expect(grid.width).toBe(16);
+      expect(grid.height).toBe(16);
+      expect(grid.find('spawn')).toHaveLength(1);
+      expect(grid.find('objective')).toHaveLength(1);
+      const flow = computeFlowField(grid, grid.find('objective'), () => false);
+      expect(flow.reachable(grid.find('spawn')[0])).toBe(true);
+    }
+  });
+
   it('builds from a map definition', () => {
     const g = Grid.fromMap(MAPS[0]);
     expect(g.width).toBe(16);

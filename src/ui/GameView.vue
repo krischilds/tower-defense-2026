@@ -2,31 +2,38 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useGameStore } from './store';
 import { GameRenderer } from '../render/gameRenderer';
-import { Grid } from '../sim/grid';
+import { Grid, type MapDefinition } from '../sim/grid';
 import { World, type PlaceResult, type TargetPriority, type UpgradeResult } from '../sim/world';
 import { PRIORITIES } from '../sim/types';
-import { MAPS } from '../data/maps';
 import { STARTING_CREDITS, TOWERS, getEffectiveTowerDef, getTowerDef, getUpgradeBranches } from '../data/towers';
 import { FIRST_WAVE_DELAY, SPEED_OPTIONS, WAVE_DELAY } from '../data/balance';
 import { GameLoop } from '../core/gameLoop';
 import { WebGPUUnavailableError } from '../render/webgpu';
 import { createMenuPause } from './menuPause';
+import { scheduleLevelCompletion } from './levelProgress';
 
+const props = defineProps<{ map: MapDefinition; levelNumber: number }>();
+const emit = defineEmits<{ completed: []; levels: [] }>();
 const store = useGameStore();
+const preferences = { speed: store.speed, showPath: store.showPath, pauseWhenMenuOpen: store.pauseWhenMenuOpen };
+store.$reset();
+Object.assign(store, preferences);
 const canvas = ref<HTMLCanvasElement>();
 const drawer = ref<HTMLElement>();
 const drawerShell = ref<HTMLElement>();
 const cameraInfo = ref('');
+const showLevelComplete = ref(false);
 const debugMode = import.meta.env.MODE === 'debug';
-const mapIndex = 0;
-const map = MAPS[mapIndex];
-const world = new World(Grid.fromMap(map), STARTING_CREDITS);
+const world = new World(Grid.fromMap(props.map), STARTING_CREDITS);
 const loop = new GameLoop(world);
+loop.speed = store.speed;
 const { drawerOpen, setDrawerOpen, setPauseWhenMenuOpen, togglePause, resetResume } = createMenuPause(loop, store);
 const grid = world.grid;
 let game: GameRenderer | undefined;
 let rendererReady = false;
+let unmounted = false;
 let toastTimer: number | undefined;
+let cancelCompletion: (() => void) | undefined;
 let outsidePointer: { id: number; x: number; y: number; distance: number; openedTower: boolean } | null = null;
 let displayedWorldVersion = world.version;
 
@@ -75,6 +82,11 @@ function onFrame(dt: number) {
     store.victory = true;
     loop.paused = true;
     store.paused = true;
+    emit('completed');
+    cancelCompletion = scheduleLevelCompletion(
+      () => { showLevelComplete.value = true; },
+      () => emit('levels'),
+    );
   }
   if (world.status === 'defeat' && !store.defeated) {
     store.defeated = true;
@@ -89,6 +101,9 @@ function setSpeed(s: number) {
 }
 
 function restart() {
+  cancelCompletion?.();
+  cancelCompletion = undefined;
+  showLevelComplete.value = false;
   world.reset();
   resetResume();
   loop.reset();
@@ -308,11 +323,15 @@ onMounted(async () => {
   });
   try {
     await game.start();
+    if (unmounted) return;
     rendererReady = true;
     game.setPlacing(store.placing);
     game.setSelected(store.selected);
+    game.setPathVisible(store.showPath);
     store.backend = game.backendName;
   } catch (e) {
+    if (unmounted) return;
+    game?.dispose();
     store.error =
       e instanceof WebGPUUnavailableError
         ? e.message
@@ -320,7 +339,10 @@ onMounted(async () => {
   }
 });
 onBeforeUnmount(() => {
+  unmounted = true;
   window.removeEventListener('keydown', onKey);
+  clearTimeout(toastTimer);
+  cancelCompletion?.();
   game?.dispose();
 });
 </script>
@@ -337,17 +359,19 @@ onBeforeUnmount(() => {
         Use a recent Chrome, Edge, or Safari 26+ / Firefox with WebGPU enabled, on a secure context (https or localhost).
         This game does not fall back to WebGL or Canvas.
       </p>
+      <button @click="emit('levels')">Level select</button>
     </div>
 
     <template v-else>
       <header class="hud">
-        <div class="stat"><span>CREDITS</span><b>{{ store.currency }}</b></div>
+        <div class="stat"><span>LEVEL</span><b>{{ levelNumber }}</b></div>
+        <div class="stat"><span>WAVE</span><b>{{ store.wave }} / {{ store.totalWaves }}</b></div>
+        <div class="stat"><span>ENEMIES REMAINING</span><b>{{ store.enemyCount }}</b></div>
         <div class="stat wide">
           <span>CORE {{ store.objectiveHealth }} / {{ store.objectiveMax }}</span>
           <div class="bar"><i :style="{ width: (store.objectiveHealth / store.objectiveMax) * 100 + '%' }" /></div>
         </div>
-        <div class="stat"><span>WAVE</span><b>{{ store.wave }} / {{ store.totalWaves }}</b></div>
-        <div class="stat"><span>ENEMIES</span><b>{{ store.enemyCount }}</b></div>
+        <div class="stat"><span>CREDITS</span><b>{{ store.currency }}</b></div>
       </header>
 
       <div v-if="store.wavePhase === 'countdown' && !store.defeated && !store.victory" class="wavebar">
@@ -368,15 +392,15 @@ onBeforeUnmount(() => {
 
       <div v-if="store.paused && store.wavePhase !== 'countdown' && !store.defeated && !store.victory" class="banner">{{ drawerOpen ? 'Paused — close the menu to play' : 'Paused — build your defences, then press Play or Space' }}</div>
 
-      <div v-if="store.victory" class="overlay victory">
-        <h1>Victory!</h1>
-        <p>All {{ store.totalWaves }} waves defeated · Core {{ store.objectiveHealth }} / {{ store.objectiveMax }}</p>
-        <button @click="restart">Play again</button>
+      <div v-if="showLevelComplete" class="overlay victory" role="status" aria-live="polite">
+        <h1>Level {{ levelNumber }} complete!</h1>
+        <p>Returning to level select…</p>
       </div>
 
       <div v-if="store.defeated" class="overlay">
         <h1>Core destroyed</h1>
         <button @click="restart">Restart level</button>
+        <button @click="emit('levels')">Level select</button>
       </div>
 
       <div ref="drawerShell" class="drawer-shell" :class="{ open: drawerOpen }">
@@ -388,7 +412,7 @@ onBeforeUnmount(() => {
           <h2 class="drawer-title">Game menu</h2>
 
           <section class="panel drawer-section">
-            <h2>Level {{ mapIndex + 1 }}: {{ map.name }}</h2>
+            <h2>Level {{ levelNumber }}</h2>
             <template v-if="selectedTower && selectedDef">
               <h3>{{ selectedDef.name }} tower (level {{ selectedTower.level + 1 }} of {{ upgradeLevelCount + 1 }})</h3>
               <p class="muted">{{ selectedDescription }}</p>
@@ -447,6 +471,7 @@ onBeforeUnmount(() => {
               />
               Pause when menu is open
             </label>
+            <button type="button" class="levels-button" @click="emit('levels')">Return to levels</button>
           </section>
 
           <section class="drawer-section" aria-label="Camera controls">
@@ -728,6 +753,15 @@ body,
   border-radius: 2px;
   background: #ffd34d;
   transition: width 100ms linear;
+}
+.levels-button {
+  margin-top: 10px;
+  padding: 8px;
+  color: #cfe6ff;
+  background: #10233e;
+  border: 1px solid #1f8fff88;
+  border-radius: 6px;
+  cursor: pointer;
 }
 .upgrades {
   display: grid;
@@ -1061,7 +1095,7 @@ body,
 @media (max-width: 700px) {
   .hud {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 0.85fr) minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 4px;
     padding: 8px;
   }
@@ -1077,7 +1111,7 @@ body,
     font-size: 14px;
   }
   .wavebar {
-    top: 72px;
+    top: 84px;
   }
   .towers {
     gap: 4px;
@@ -1100,7 +1134,7 @@ body,
 }
 @media (max-height: 300px) {
   .wavebar {
-    top: 62px;
+    top: 84px;
     gap: 3px;
     padding: 4px 8px;
   }

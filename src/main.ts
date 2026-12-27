@@ -1,5 +1,5 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import GameView from './ui/GameView.vue';
+import App from './ui/App.vue';
 
-createApp(GameView).use(createPinia()).mount('#app');
+createApp(App).use(createPinia()).mount('#app');
