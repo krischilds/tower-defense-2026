@@ -4,7 +4,7 @@ import { CameraController } from './cameraController';
 import { EnemyRenderer } from './enemyRenderer';
 import { EffectsRenderer } from './effects';
 import { getEffectiveTowerDef, getTowerDef } from '../data/towers';
-import { createWebGPURenderer } from './webgpu';
+import { createRenderer } from './renderer';
 import type { World } from '../sim/world';
 
 export interface RenderCallbacks {
@@ -45,7 +45,7 @@ export class GameRenderer {
   ) {}
 
   async start() {
-    const renderer = await createWebGPURenderer(this.canvas);
+    const renderer = await createRenderer(this.canvas);
     if (this.disposed) {
       renderer.dispose();
       return;
@@ -92,7 +92,10 @@ export class GameRenderer {
   }
   /** Exposed for diagnostics/tests. */
   get backendName() {
-    return 'WebGPU';
+    const backend = this.renderer.backend;
+    if ('isWebGPUBackend' in backend && backend.isWebGPUBackend === true) return 'WebGPU';
+    if ('isWebGLBackend' in backend && backend.isWebGLBackend === true) return 'WebGL 2';
+    throw new Error('Unrecognized renderer backend.');
   }
 
   dispose() {

@@ -8,7 +8,6 @@ import { PRIORITIES } from '../sim/types';
 import { STARTING_CREDITS, TOWERS, getEffectiveTowerDef, getTowerDef, getUpgradeBranches } from '../data/towers';
 import { FIRST_WAVE_DELAY, SPEED_OPTIONS, WAVE_DELAY } from '../data/balance';
 import { GameLoop } from '../core/gameLoop';
-import { WebGPUUnavailableError } from '../render/webgpu';
 import { createMenuPause } from './menuPause';
 import { scheduleLevelCompletion } from './levelProgress';
 
@@ -332,10 +331,7 @@ onMounted(async () => {
   } catch (e) {
     if (unmounted) return;
     game?.dispose();
-    store.error =
-      e instanceof WebGPUUnavailableError
-        ? e.message
-        : `Failed to start renderer: ${e instanceof Error ? e.message : String(e)}`;
+    store.error = `Failed to start renderer: ${e instanceof Error ? e.message : String(e)}`;
   }
 });
 onBeforeUnmount(() => {
@@ -353,11 +349,10 @@ onBeforeUnmount(() => {
     <canvas ref="canvas" class="view" />
 
     <div v-if="store.error" class="error">
-      <h1>WebGPU required</h1>
+      <h1>Graphics unavailable</h1>
       <p>{{ store.error }}</p>
       <p class="hint">
-        Use a recent Chrome, Edge, or Safari 26+ / Firefox with WebGPU enabled, on a secure context (https or localhost).
-        This game does not fall back to WebGL or Canvas.
+        Use a browser with WebGPU or WebGL 2 enabled. WebGPU requires a secure context (https or localhost).
       </p>
       <button @click="emit('levels')">Level select</button>
     </div>

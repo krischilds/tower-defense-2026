@@ -1,6 +1,6 @@
 # Neon Bastion
 
-Neon Bastion is a browser-based sci-fi tower defense game built with Vue, TypeScript, and Three.js. You can browse the level list without WebGPU, but playing a level requires a browser with WebGPU support.
+Neon Bastion is a browser-based sci-fi tower defense game built with Vue, TypeScript, and Three.js. Gameplay uses WebGPU when available and falls back to WebGL 2.
 
 ## Getting started
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite in a WebGPU-compatible browser.
+Open the local URL printed by Vite in a browser with WebGPU or WebGL 2 support.
 
 ## .NET web host
 
