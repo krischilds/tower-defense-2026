@@ -5,6 +5,45 @@ import { Grid } from '../src/sim/grid';
 import { updateCombat } from '../src/sim/combat';
 import { World } from '../src/sim/world';
 
+describe('simplified effects', () => {
+  it('omits particles but preserves projectiles, lightning, and event consumption', () => {
+    const world = new World(Grid.fromMap({ id: 't', name: 't', rows: ['S.........O', '...........'] }), 1000);
+    world.placeTower('cannon', 6, 1);
+    world.spawnEnemy('basic', { x: 9, y: 0 });
+    world.towerAt(6, 1)!.aim = Math.atan2(3, -1);
+    const effects = new EffectsRenderer((x, y, h) => new THREE.Vector3(x, h, y), () => new THREE.Vector3(), false);
+    updateCombat(world, 0.01);
+    world.events.push({ type: 'hit', x: 1, y: 0, color: 0xffa84d, big: true });
+    world.events.push({ type: 'chain', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], color: 0xffffff });
+    world.events.push({ type: 'missileTrail', id: 1, from: { x: 0, y: 0 }, to: { x: 1, y: 0 } });
+    effects.update(world, 0.01, new THREE.PerspectiveCamera());
+
+    expect(world.events).toHaveLength(0);
+    expect(effects.group.children.some((child) => child instanceof THREE.InstancedMesh)).toBe(false);
+    expect(effects.group.children.some((child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.LatheGeometry)).toBe(true);
+    expect(effects.group.children.filter((child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.CylinderGeometry)).toHaveLength(5);
+    effects.reset();
+    expect(effects.group.children).toHaveLength(0);
+    effects.dispose();
+  });
+
+  it('retains laser beams without particle effects', () => {
+    const world = new World(Grid.fromMap({ id: 't', name: 't', rows: ['S.........O', '...........'] }), 1000);
+    world.placeTower('laser', 5, 1);
+    world.spawnEnemy('basic', { x: 7, y: 0 });
+    const effects = new EffectsRenderer((x, y, h) => new THREE.Vector3(x, h, y), () => new THREE.Vector3(), false);
+    updateCombat(world, 0.01);
+    effects.update(world, 0.01, new THREE.PerspectiveCamera());
+
+    expect(effects.group.children.some((child) => child instanceof THREE.InstancedMesh)).toBe(false);
+    expect(effects.group.children.some((child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.CylinderGeometry)).toBe(true);
+    world.enemies = [];
+    effects.update(world, 0.01, new THREE.PerspectiveCamera());
+    expect(effects.group.children).toHaveLength(0);
+    effects.dispose();
+  });
+});
+
 describe('cannon projectiles', () => {
   it('clears lingering effects on reset', () => {
     const world = new World(Grid.fromMap({ id: 't', name: 't', rows: ['S.O'] }), 1000);

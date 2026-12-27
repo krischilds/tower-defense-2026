@@ -1,13 +1,55 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { GameRenderer } from '../src/render/gameRenderer';
+import { CameraController } from '../src/render/cameraController';
+import { EffectsRenderer } from '../src/render/effects';
 import { createRenderer } from '../src/render/renderer';
 import { Grid } from '../src/sim/grid';
 import { World } from '../src/sim/world';
 
 vi.mock('../src/render/renderer', () => ({ createRenderer: vi.fn() }));
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('game renderer lifecycle', () => {
+  it.each([
+    [{ isWebGPUBackend: true }, 2, true],
+    [{ isWebGLBackend: true }, 1, false],
+  ])('uses the right camera and effects profile for %s', async (backend, pixelRatio, movable) => {
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { devicePixelRatio: 2 }));
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    const renderer = Object.create(THREE.WebGPURenderer.prototype) as THREE.WebGPURenderer;
+    Object.defineProperty(renderer, 'backend', { value: backend });
+    renderer.setPixelRatio = vi.fn();
+    renderer.setSize = vi.fn();
+    renderer.setAnimationLoop = vi.fn();
+    renderer.dispose = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(createRenderer).mockResolvedValueOnce(renderer);
+    const canvas = Object.assign(new EventTarget(), { style: {}, clientWidth: 800, clientHeight: 600 }) as HTMLCanvasElement;
+    const world = new World(Grid.fromMap({ id: 'test', name: 'test', rows: ['S.O'] }), 0);
+    const game = new GameRenderer(canvas, world, {
+      onHover: vi.fn(), onTap: vi.fn(), onFps: vi.fn(), onFrame: vi.fn(),
+    });
+
+    await game.start();
+    const controls: unknown = Reflect.get(game, 'controls');
+    const effects: unknown = Reflect.get(game, 'effects');
+    const scene: unknown = Reflect.get(game, 'scene');
+    if (!(controls instanceof CameraController) || !(effects instanceof EffectsRenderer) || !(scene instanceof THREE.Scene)) throw new Error('Expected game renderers');
+    const yaw = controls.yaw;
+    game.rotate(Math.PI / 4);
+    controls.update(0.35);
+
+    expect(renderer.setPixelRatio).toHaveBeenCalledWith(pixelRatio);
+    expect(controls.yaw !== yaw).toBe(movable);
+    expect(scene.fog instanceof THREE.Fog).toBe(movable);
+    expect(effects.group.children.filter((child) => child instanceof THREE.InstancedMesh)).toHaveLength(movable ? 2 : 0);
+    game.dispose();
+  });
+
   it.each([
     [{ isWebGPUBackend: true }, 'WebGPU'],
     [{ isWebGLBackend: true }, 'WebGL 2'],

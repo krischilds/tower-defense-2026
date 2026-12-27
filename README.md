@@ -71,10 +71,10 @@ The base tower is Level 1. Its first upgrade is Level 2; Level 3 is available on
 
 | Action | Controls |
 | --- | --- |
-| Pan camera | Drag, WASD, or arrow keys |
-| Rotate camera | Right-drag or Q/E |
-| Top-down view preset | Top-down button beside the rotation controls |
-| Zoom | Mouse wheel or pinch |
+| Pan camera (WebGPU) | Drag, WASD, or arrow keys |
+| Rotate camera (WebGPU) | Right-drag or Q/E |
+| Top-down view preset (WebGPU) | Top-down button beside the rotation controls |
+| Zoom (WebGPU) | Mouse wheel or pinch |
 | Select a tower to build | 1–4 |
 | Cancel placement / selection | 0 or Escape |
 | Sell selected tower | X or Delete |
@@ -82,7 +82,9 @@ The base tower is Level 1. Its first upgrade is Level 2; Level 3 is available on
 | Start or pause | Space |
 | Send the next wave immediately | N |
 
-The game starts in the centered, near-overhead Top-down view, and its button is selected. Clicking the preset returns to this view with a smooth transition; the rotation buttons also turn smoothly. Panning, manually rotating, or zooming interrupts these moves. In debug mode, the camera readout in the menu shows the position, target, yaw and pitch (in degrees), distance, field of view, and aspect ratio as you adjust the view.
+With WebGPU, the game starts in the centered, near-overhead Top-down view, and its button is selected. Clicking the preset returns to this view with a smooth transition; the rotation buttons also turn smoothly. Panning, manually rotating, or zooming interrupts these moves. In debug mode, the camera readout in the menu shows the position, target, yaw and pitch (in degrees), distance, field of view, and aspect ratio as you adjust the view.
+
+With WebGL 2, a dismissible notice identifies the reduced fallback mode. The camera is fixed to show the full battlefield. Pan, rotation, and zoom controls are unavailable. To reduce rendering work and keep the field visible at a distance, the game also limits render resolution and omits fog, decorative sparks, and smoke; gameplay indicators remain visible.
 
 ## Development
 

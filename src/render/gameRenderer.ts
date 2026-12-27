@@ -51,9 +51,10 @@ export class GameRenderer {
       return;
     }
     this.renderer = renderer;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const fixedCamera = this.backendName === 'WebGL 2';
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, fixedCamera ? 1 : 2));
     this.scene.background = new THREE.Color(0x05070d);
-    this.scene.fog = new THREE.Fog(0x05070d, 35, 80);
+    if (!fixedCamera) this.scene.fog = new THREE.Fog(0x05070d, 35, 80);
 
     this.scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x0a0f1e, 1.2));
     const sun = new THREE.DirectionalLight(0xbfd8ff, 2.2);
@@ -64,10 +65,10 @@ export class GameRenderer {
     this.scene.add(this.field.group);
     this.enemyView = new EnemyRenderer((x, y, h) => this.field.tileToWorld(x, y, h));
     this.scene.add(this.enemyView.group);
-    this.effects = new EffectsRenderer((x, y, h) => this.field.tileToWorld(x, y, h), (t) => this.field.muzzle(t));
+    this.effects = new EffectsRenderer((x, y, h) => this.field.tileToWorld(x, y, h), (t) => this.field.muzzle(t), !fixedCamera);
     this.scene.add(this.effects.group);
 
-    this.controls = new CameraController(this.camera, this.canvas);
+    this.controls = new CameraController(this.camera, this.canvas, fixedCamera);
     this.controls.onHover = (x, y) => this.cb.onHover(this.pickAt(x, y));
     this.controls.onTap = (x, y) => this.cb.onTap(this.pickAt(x, y));
     this.canvas.addEventListener('pointerleave', this.pointerLeave);
@@ -159,6 +160,7 @@ export class GameRenderer {
     // Keep the board in view on narrow (portrait/mobile) screens.
     this.camera.fov = w / h < 1 ? 55 : 40;
     this.camera.updateProjectionMatrix();
+    if (this.backendName === 'WebGL 2') this.controls.fitBoard(this.world.grid.width, this.world.grid.height);
   }
 
   private frame() {

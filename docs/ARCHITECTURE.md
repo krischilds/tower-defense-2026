@@ -8,6 +8,8 @@ The level selection screen loads independently of the game renderer. When a leve
 `src/render/renderer.ts` initializes Three.js's `WebGPURenderer`, which prefers WebGPU and falls back
 to WebGL 2 if WebGPU initialization fails. The game displays the active backend in its menu and
 shows an error if neither backend can initialize. WebGPU requires a secure context.
+The WebGL 2 profile fixes and fits the camera, caps pixel ratio at 1, and omits fog, decorative
+particles, and smoke while retaining gameplay indicators. The WebGPU camera and effects remain unchanged.
 
 ## Layers (dependencies point downward only)
 - `src/ui/` – Vue components and Pinia store. Displays state; no game rules.

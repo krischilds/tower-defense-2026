@@ -40,15 +40,15 @@ export class EffectsRenderer {
   });
   private smokeDistance = new Map<number, number>();
 
-  private particles: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private smokeParticles: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private smokeTexture: THREE.DataTexture;
-  private pPos = new Float32Array(MAX_PARTICLES * 3);
-  private pVel = new Float32Array(MAX_PARTICLES * 3);
-  private pLife = new Float32Array(MAX_PARTICLES);
-  private pMax = new Float32Array(MAX_PARTICLES);
-  private pSize = new Float32Array(MAX_PARTICLES);
-  private pSmoke = new Uint8Array(MAX_PARTICLES);
+  private particles?: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private smokeParticles?: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private smokeTexture?: THREE.DataTexture;
+  private pPos: Float32Array;
+  private pVel: Float32Array;
+  private pLife: Float32Array;
+  private pMax: Float32Array;
+  private pSize: Float32Array;
+  private pSmoke: Uint8Array;
   private pNext = 0;
   private tmpM = new THREE.Matrix4();
   private tmpC = new THREE.Color();
@@ -59,7 +59,15 @@ export class EffectsRenderer {
   constructor(
     private toWorld: (x: number, y: number, h: number) => THREE.Vector3,
     private muzzle: (t: import('../sim/world').PlacedTower) => THREE.Vector3,
+    private readonly particlesEnabled = true,
   ) {
+    const particleCount = particlesEnabled ? MAX_PARTICLES : 0;
+    this.pPos = new Float32Array(particleCount * 3);
+    this.pVel = new Float32Array(particleCount * 3);
+    this.pLife = new Float32Array(particleCount);
+    this.pMax = new Float32Array(particleCount);
+    this.pSize = new Float32Array(particleCount);
+    this.pSmoke = new Uint8Array(particleCount);
     const fin = new THREE.Shape();
     fin.moveTo(0.065, -0.14);
     fin.lineTo(0.19, -0.19);
@@ -68,6 +76,7 @@ export class EffectsRenderer {
     this.missileFin = new THREE.ExtrudeGeometry(fin, { depth: 0.015, bevelEnabled: false });
     this.missileFin.translate(0, 0, -0.0075);
 
+    if (!particlesEnabled) return;
     const textureSize = 64;
     const pixels = new Uint8Array(textureSize * textureSize * 4);
     for (let y = 0; y < textureSize; y++) {
@@ -110,8 +119,10 @@ export class EffectsRenderer {
   update(world: World, dt: number, camera: THREE.Camera) {
     for (const ev of world.drainEvents()) this.handle(ev);
     this.syncProjectiles(world);
-    const liveMissiles = new Set(world.projectiles.filter((p) => p.kind === 'missile').map((p) => p.id));
-    for (const id of this.smokeDistance.keys()) if (!liveMissiles.has(id)) this.smokeDistance.delete(id);
+    if (this.particlesEnabled) {
+      const liveMissiles = new Set(world.projectiles.filter((p) => p.kind === 'missile').map((p) => p.id));
+      for (const id of this.smokeDistance.keys()) if (!liveMissiles.has(id)) this.smokeDistance.delete(id);
+    }
     this.syncBeams(world);
     this.updateBolts(dt);
     this.updateParticles(dt, camera);
@@ -140,11 +151,11 @@ export class EffectsRenderer {
     this.missileNose.dispose();
     this.missileFin.dispose();
     this.missileBodyMaterial.dispose();
-    this.particles.geometry.dispose();
-    this.particles.material.dispose();
-    this.smokeParticles.geometry.dispose();
-    this.smokeParticles.material.dispose();
-    this.smokeTexture.dispose();
+    this.particles?.geometry.dispose();
+    this.particles?.material.dispose();
+    this.smokeParticles?.geometry.dispose();
+    this.smokeParticles?.material.dispose();
+    this.smokeTexture?.dispose();
   }
 
   private material(color: number) {
@@ -166,6 +177,16 @@ export class EffectsRenderer {
   }
 
   private handle(ev: GameEvent) {
+    if (!this.particlesEnabled && ev.type === 'hit') {
+      const impact = new THREE.Mesh(this.unitCyl, this.material(ev.color));
+      const radius = ev.big ? 0.25 : 0.12;
+      impact.position.copy(this.toWorld(ev.x, ev.y, ev.blocked ? 1 : 0.45));
+      impact.scale.set(radius, 0.12, radius);
+      this.group.add(impact);
+      this.bolts.push({ meshes: [impact], ttl: 0.12 });
+      return;
+    }
+    if (!this.particlesEnabled && ev.type !== 'chain') return;
     switch (ev.type) {
       case 'shot': {
         const p = this.toWorld(ev.x, ev.y, 0.85);
@@ -287,7 +308,7 @@ export class EffectsRenderer {
       }
       m.material = this.material(def.color);
       this.place(m, this.muzzle(t), this.toWorld(target.x, target.y, 0.5), 0.035 + Math.random() * 0.015);
-      if (Math.random() < 0.5) this.burst(this.toWorld(target.x, target.y, 0.5), def.color, 1, 1.2, 0.04);
+      if (this.particlesEnabled && Math.random() < 0.5) this.burst(this.toWorld(target.x, target.y, 0.5), def.color, 1, 1.2, 0.04);
     }
     for (const [id, m] of this.beams) {
       if (active.has(id)) continue;
@@ -306,6 +327,7 @@ export class EffectsRenderer {
   }
 
   private burst(at: THREE.Vector3, color: number, n: number, speed: number, size: number) {
+    if (!this.particles || !this.smokeParticles) return;
     this.tmpC.setHex(color);
     for (let k = 0; k < n; k++) {
       const i = this.pNext++ % MAX_PARTICLES;
@@ -325,6 +347,7 @@ export class EffectsRenderer {
   }
 
   private smoke(at: THREE.Vector3) {
+    if (!this.particles) return;
     const i = this.pNext++ % MAX_PARTICLES;
     this.pPos.set([at.x, at.y, at.z], i * 3);
     this.pVel.set([(Math.random() - 0.5) * 0.15, 0.3 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15], i * 3);
@@ -336,6 +359,7 @@ export class EffectsRenderer {
   }
 
   private hideAll() {
+    if (!this.particles || !this.smokeParticles) return;
     this.tmpM.makeScale(0, 0, 0);
     for (let i = 0; i < MAX_PARTICLES; i++) {
       this.particles.setMatrixAt(i, this.tmpM);
@@ -346,6 +370,7 @@ export class EffectsRenderer {
   }
 
   private updateParticles(dt: number, camera: THREE.Camera) {
+    if (!this.particles || !this.smokeParticles) return;
     camera.getWorldQuaternion(this.tmpQ);
     for (let i = 0; i < MAX_PARTICLES; i++) {
       if (this.pLife[i] <= 0) continue;

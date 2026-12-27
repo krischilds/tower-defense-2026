@@ -22,6 +22,7 @@ const drawer = ref<HTMLElement>();
 const drawerShell = ref<HTMLElement>();
 const cameraInfo = ref('');
 const showLevelComplete = ref(false);
+const showFallbackNotice = ref(false);
 const debugMode = import.meta.env.MODE === 'debug';
 const world = new World(Grid.fromMap(props.map), STARTING_CREDITS);
 const loop = new GameLoop(world);
@@ -32,6 +33,7 @@ let game: GameRenderer | undefined;
 let rendererReady = false;
 let unmounted = false;
 let toastTimer: number | undefined;
+let fallbackNoticeTimer: number | undefined;
 let cancelCompletion: (() => void) | undefined;
 let outsidePointer: { id: number; x: number; y: number; distance: number; openedTower: boolean } | null = null;
 let displayedWorldVersion = world.version;
@@ -182,6 +184,12 @@ function toast(msg: string) {
   toastTimer = window.setTimeout(() => (store.message = ''), 2000);
 }
 
+function dismissFallbackNotice() {
+  showFallbackNotice.value = false;
+  clearTimeout(fallbackNoticeTimer);
+  fallbackNoticeTimer = undefined;
+}
+
 function syncStore() {
   store.currency = world.credits;
   store.revision++;
@@ -328,6 +336,10 @@ onMounted(async () => {
     game.setSelected(store.selected);
     game.setPathVisible(store.showPath);
     store.backend = game.backendName;
+    if (store.backend === 'WebGL 2') {
+      showFallbackNotice.value = true;
+      fallbackNoticeTimer = window.setTimeout(dismissFallbackNotice, 15000);
+    }
   } catch (e) {
     if (unmounted) return;
     game?.dispose();
@@ -338,13 +350,14 @@ onBeforeUnmount(() => {
   unmounted = true;
   window.removeEventListener('keydown', onKey);
   clearTimeout(toastTimer);
+  clearTimeout(fallbackNoticeTimer);
   cancelCompletion?.();
   game?.dispose();
 });
 </script>
 
 <template>
-  <div class="game" @pointerdown.capture="onOutsidePointerDown" @pointermove.capture="onOutsidePointerMove"
+  <div class="game" :class="{ 'fixed-camera': store.backend === 'WebGL 2' }" @pointerdown.capture="onOutsidePointerDown" @pointermove.capture="onOutsidePointerMove"
     @pointerup="onOutsidePointerUp" @pointercancel="outsidePointer = null" @click.capture="onOutsideKeyboardClick">
     <canvas ref="canvas" class="view" />
 
@@ -358,6 +371,10 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
+      <div v-if="showFallbackNotice" class="fallback-notice" role="status" aria-live="polite">
+        <span><strong>WebGL 2 fallback:</strong> This game is designed for WebGPU. Graphics and gameplay controls are significantly reduced in fallback mode.</span>
+        <button type="button" @click="dismissFallbackNotice">Dismiss</button>
+      </div>
       <header class="hud">
         <div class="stat"><span>LEVEL</span><b>{{ levelNumber }}</b></div>
         <div class="stat"><span>WAVE</span><b>{{ store.wave }} / {{ store.totalWaves }}</b></div>
@@ -469,7 +486,7 @@ onBeforeUnmount(() => {
             <button type="button" class="levels-button" @click="emit('levels')">Return to levels</button>
           </section>
 
-          <section class="drawer-section" aria-label="Camera controls">
+          <section v-if="store.backend !== 'WebGL 2'" class="drawer-section" aria-label="Camera controls">
             <h3>Camera controls</h3>
             <div class="controls">
               <button title="Rotate left (Q)" @click="game?.rotate(-Math.PI / 4)">⟲</button>
@@ -485,7 +502,7 @@ onBeforeUnmount(() => {
           </section>
           <footer class="status">{{ store.backend }} · {{ store.fps }} FPS</footer>
           <div class="help">
-            Drag: pan · Right-drag / Q,E: rotate · Wheel / pinch: zoom · WASD: move · 1-4: tower · 0 / Esc: cancel · X: sell
+            <template v-if="store.backend !== 'WebGL 2'">Drag: pan · Right-drag / Q,E: rotate · Wheel / pinch: zoom · WASD: move · </template>1-4: tower · 0 / Esc: cancel · X: sell
           </div>
         </aside>
       </div>
@@ -558,6 +575,13 @@ body,
   width: 100%;
   height: 100%;
   display: block;
+}
+.fixed-camera .view {
+  top: 190px;
+  right: 56px;
+  bottom: var(--bar-height);
+  width: max(1px, calc(100% - 56px));
+  height: max(1px, calc(100% - 190px - var(--bar-height)));
 }
 .hud {
   position: absolute;
@@ -1018,6 +1042,39 @@ body,
   border-radius: 8px;
   pointer-events: none;
 }
+.fallback-notice {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: calc(var(--bar-height) + 10px);
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(460px, calc(100% - 24px));
+  padding: 10px 12px;
+  border: 1px solid #ffd34d;
+  border-radius: 8px;
+  background: #231b0b;
+  color: #fff0bf;
+  font-size: 13px;
+}
+.fallback-notice button {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #ffd34d;
+  border-radius: 6px;
+  background: #3a2b0d;
+  color: #fff0bf;
+  font: inherit;
+  cursor: pointer;
+}
+.fallback-notice button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
 .camera-info {
   margin-top: 10px;
   padding: 6px 8px;
@@ -1125,6 +1182,28 @@ body,
 @media (max-height: 440px) {
   .wavebar {
     max-width: calc(100% - 112px);
+  }
+  .fixed-camera .view {
+    top: 84px;
+    right: 132px;
+    width: max(1px, calc(100% - 132px));
+    height: max(1px, calc(100% - 84px - var(--bar-height)));
+  }
+  .fixed-camera .wavebar {
+    top: 84px;
+    right: 8px;
+    left: auto;
+    width: 116px;
+    transform: none;
+  }
+  .fixed-camera .wave-countdown {
+    font-size: 10px;
+  }
+  .fixed-camera .wave-countdown strong {
+    font-size: 20px;
+  }
+  .fixed-camera .countdown-paused {
+    display: none;
   }
 }
 @media (max-height: 300px) {

@@ -37,6 +37,7 @@ export class CameraController {
   constructor(
     readonly camera: THREE.PerspectiveCamera,
     private el: HTMLElement,
+    private readonly fixed = false,
   ) {
     el.style.touchAction = 'none';
     el.addEventListener('pointerdown', this.down);
@@ -64,12 +65,14 @@ export class CameraController {
   private preventContextMenu = (event: Event) => event.preventDefault();
 
   rotate(dYaw: number, dPitch = 0) {
+    if (this.fixed) return;
     this.transition = null;
     this.yaw += dYaw;
     this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, this.minPitch, this.maxPitch);
   }
 
   smoothRotate(dYaw: number) {
+    if (this.fixed) return;
     const targetYaw = this.transition?.kind === 'rotation'
       ? this.transition.yaw + this.transition.yawDelta + dYaw
       : this.yaw + dYaw;
@@ -77,6 +80,7 @@ export class CameraController {
   }
 
   topDownView() {
+    if (this.fixed) return;
     const yawDelta = PRESET_YAW - this.yaw;
     this.transition = {
       kind: 'preset',
@@ -90,12 +94,14 @@ export class CameraController {
   }
 
   zoom(factor: number) {
+    if (this.fixed) return;
     this.transition = null;
     this.distance = THREE.MathUtils.clamp(this.distance * factor, this.minDistance, this.maxDistance);
   }
 
   /** Pan in screen-space pixels, converted to ground-plane movement. */
   pan(dxPx: number, dyPx: number) {
+    if (this.fixed) return;
     const scale = (2 * this.distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(this.el.clientHeight, 1);
     this.move2D(-dxPx * scale, dyPx * scale);
   }
@@ -114,6 +120,7 @@ export class CameraController {
   }
 
   update(dt: number) {
+    if (this.fixed) return;
     const speed = this.distance * 0.7 * dt;
     let dx = 0;
     let dz = 0;
@@ -157,6 +164,41 @@ export class CameraController {
     this.camera.lookAt(target);
   }
 
+  fitBoard(width: number, height: number) {
+    const points = [-width / 2, width / 2].flatMap((x) =>
+      [-height / 2, height / 2].flatMap((z) =>
+        [0.2, 2.5].map((y) => new THREE.Vector3(x, y, z)),
+      ),
+    );
+    let low = Math.hypot(width / 2, height / 2) + 3;
+    let high = low * 4 / Math.min(this.camera.aspect, 1);
+    this.camera.far = Math.max(200, high * 4);
+    this.camera.updateProjectionMatrix();
+    const fits = (distance: number) => {
+      this.distance = distance;
+      this.apply();
+      this.camera.updateMatrixWorld();
+      return points.every((point) => {
+        const projected = point.clone().project(this.camera);
+        return Math.abs(projected.x) <= 0.9 && Math.abs(projected.y) <= 0.9
+          && projected.z >= -1 && projected.z <= 1;
+      });
+    };
+    while (!fits(high)) {
+      high *= 2;
+      this.camera.far = Math.max(this.camera.far, high * 4);
+      this.camera.updateProjectionMatrix();
+    }
+    for (let i = 0; i < 24; i++) {
+      const middle = (low + high) / 2;
+      if (fits(middle)) high = middle;
+      else low = middle;
+    }
+    this.distance = high;
+    this.apply();
+    this.camera.updateMatrixWorld();
+  }
+
   getDebugInfo() {
     const formatVector = (v: THREE.Vector3) => `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}`;
     return [
@@ -172,11 +214,11 @@ export class CameraController {
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 1) {
       this.dragMoved = 0;
-      this.dragMode = e.button === 2 || e.button === 1 ? 'rotate' : 'pan';
+      this.dragMode = this.fixed ? 'none' : e.button === 2 || e.button === 1 ? 'rotate' : 'pan';
     } else if (this.pointers.size === 2) {
       this.dragMode = 'none';
       this.dragMoved = 999; // never a tap
-      this.pinchPrev = this.pinchState();
+      this.pinchPrev = this.fixed ? null : this.pinchState();
     }
   };
 
@@ -235,6 +277,7 @@ export class CameraController {
   };
 
   private keyDown = (e: KeyboardEvent) => {
+    if (this.fixed) return;
     if ((e.target as HTMLElement | null)?.closest?.('input, select, textarea, [contenteditable="true"]')) return;
     this.keys.add(e.code);
   };

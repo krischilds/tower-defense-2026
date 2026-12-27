@@ -1,10 +1,82 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { CameraController } from '../src/render/cameraController';
+import { Battlefield } from '../src/render/battlefield';
+import { MAPS } from '../src/data/maps';
+import { Grid } from '../src/sim/grid';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('CameraController top-down view', () => {
+  it('locks camera inputs while allowing taps but not drags or multi-touch taps', () => {
+    const windowTarget = new EventTarget();
+    vi.stubGlobal('window', windowTarget);
+    const element = Object.assign(new EventTarget(), {
+      style: {}, clientHeight: 600, setPointerCapture: (_pointerId: number) => {}, hasPointerCapture: (_pointerId: number) => false,
+    }) as HTMLElement;
+    const controls = new CameraController(new THREE.PerspectiveCamera(40, 1, 0.1, 200), element, true);
+    const tap = vi.fn();
+    controls.onTap = tap;
+    const initial = { yaw: controls.yaw, pitch: controls.pitch, distance: controls.distance, target: controls.target.clone() };
+    const pointer = (type: string, pointerId: number, x: number, y: number) => {
+      element.dispatchEvent(Object.assign(new Event(type), { pointerId, clientX: x, clientY: y, button: 0, pointerType: 'touch' }));
+    };
+
+    controls.rotate(1, 1);
+    controls.smoothRotate(1);
+    controls.topDownView();
+    controls.zoom(0.5);
+    controls.pan(80, 40);
+    windowTarget.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }));
+    windowTarget.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyQ' }));
+    element.dispatchEvent(Object.assign(new Event('wheel', { cancelable: true }), { deltaY: 100 }));
+    pointer('pointerdown', 1, 10, 10);
+    pointer('pointerup', 1, 10, 10);
+    pointer('pointerdown', 2, 10, 10);
+    pointer('pointermove', 2, 30, 30);
+    pointer('pointerup', 2, 30, 30);
+    pointer('pointerdown', 3, 10, 10);
+    pointer('pointerdown', 4, 20, 20);
+    pointer('pointermove', 4, 50, 50);
+    pointer('pointerup', 4, 50, 50);
+    pointer('pointerup', 3, 10, 10);
+    controls.update(1);
+
+    expect(tap).toHaveBeenCalledOnce();
+    expect(tap).toHaveBeenCalledWith(10, 10);
+    expect(controls.yaw).toBe(initial.yaw);
+    expect(controls.pitch).toBe(initial.pitch);
+    expect(controls.distance).toBe(initial.distance);
+    expect(controls.target.equals(initial.target)).toBe(true);
+    controls.dispose();
+  });
+
+  it.each([0.1, 0.3, 1, 2.5])('fits and picks every battlefield tile at aspect ratio %s', (aspect) => {
+    vi.stubGlobal('window', new EventTarget());
+    const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
+    const camera = new THREE.PerspectiveCamera(aspect < 1 ? 55 : 40, aspect, 0.1, 200);
+    const controls = new CameraController(camera, element, true);
+    const grid = Grid.fromMap(MAPS[0]);
+    const field = new Battlefield(grid);
+    controls.fitBoard(grid.width, grid.height);
+
+    for (const x of [-grid.width / 2, grid.width / 2]) {
+      for (const z of [-grid.height / 2, grid.height / 2]) {
+        for (const y of [0.2, 2.5]) {
+          const point = new THREE.Vector3(x, y, z).project(camera);
+          expect(Math.abs(point.x)).toBeLessThanOrEqual(0.9);
+          expect(Math.abs(point.y)).toBeLessThanOrEqual(0.9);
+        }
+      }
+    }
+    for (const tile of grid.all()) {
+      const point = field.tileToWorld(tile.x, tile.y, 0.2).project(camera);
+      expect(field.pick(new THREE.Vector2(point.x, point.y), camera)).toEqual({ x: tile.x, y: tile.y });
+    }
+    controls.dispose();
+    field.dispose();
+  });
+
   it('starts in the top-down view', () => {
     vi.stubGlobal('window', new EventTarget());
     const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
