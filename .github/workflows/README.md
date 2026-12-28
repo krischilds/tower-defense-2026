@@ -29,6 +29,15 @@ Because the jobs are independent, this artifact can be uploaded even if tests
 fail. It is not deployed automatically. See the [project README](../../README.md#net-web-host)
 for local hosting and server prerequisites.
 
+## Test the Lightsail self-hosted runner
+
+The [Test self-hosted runner workflow](test-runner.yml) runs the frontend tests
+on a GitHub Actions runner registered on the Lightsail server. It runs only
+when manually started; open **Actions → Test self-hosted runner → Run workflow**
+and choose a branch. The workflow must be present on the default branch for
+manual runs to be available. It uses the runner's `self-hosted` label, sets up
+Node.js 22, installs dependencies with `npm ci`, and runs `npm test`.
+
 ## `deploy.yml` line by line
 
 Line numbers refer to [`deploy.yml`](deploy.yml).
