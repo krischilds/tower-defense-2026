@@ -20,9 +20,22 @@ const run = (w: World, seconds: number) => {
 describe('waves', () => {
   it('data only references known enemies and is non-empty', () => {
     const ids = new Set(ENEMIES.map((e) => e.id));
-    expect(WAVES.length).toBeGreaterThan(0);
+    expect(WAVES).toHaveLength(8);
     for (const wave of WAVES) for (const g of wave.groups) expect(ids.has(g.enemy)).toBe(true);
     expect(WAVES.some((w) => w.boss)).toBe(true);
+  });
+
+  it('keeps the former wave 12 as the final wave', () => {
+    expect(WAVES[7]).toEqual({
+      groups: [
+        { enemy: 'boss', count: 2, interval: 8 },
+        { enemy: 'tank', count: 6, interval: 2, delay: 3 },
+        { enemy: 'swarm', count: 40, interval: 0.3, delay: 8 },
+      ],
+      bonus: 200,
+      healthMult: 1.5,
+      boss: true,
+    });
   });
 
   it('counts down, then spawns the configured enemies', () => {
