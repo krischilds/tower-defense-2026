@@ -1,5 +1,6 @@
 node_modules/
 dist/
 /host-publish/
+/neon-bastion.zip
 **/bin/
 **/obj/
