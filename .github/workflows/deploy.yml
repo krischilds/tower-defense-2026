@@ -81,8 +81,17 @@ jobs:
           }
 
           Import-Module WebAdministration -ErrorAction Stop
-          Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop | Out-Null
-          Stop-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
+          $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
+          if ($state -ne 'Stopped' -and $state -ne 'Stopping') {
+            try {
+              Stop-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
+            }
+            catch {
+              $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
+              if ($_.Exception -isnot [System.InvalidOperationException] -or
+                  ($state -ne 'Stopped' -and $state -ne 'Stopping')) { throw }
+            }
+          }
           $deadline = [DateTime]::UtcNow.AddSeconds(60)
           do {
             $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
