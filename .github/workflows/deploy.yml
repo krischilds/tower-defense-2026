@@ -49,6 +49,9 @@ jobs:
     needs: [build, publish-web-host]
     environment: DEV
     runs-on: [self-hosted, windows]
+    concurrency:
+      group: lightsail-deploy
+      cancel-in-progress: false
     steps:
       - name: Download published host
         uses: actions/download-artifact@v4
@@ -80,14 +83,36 @@ jobs:
           Import-Module WebAdministration -ErrorAction Stop
           Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop | Out-Null
           Stop-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
+          $deadline = [DateTime]::UtcNow.AddSeconds(60)
+          do {
+            $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
+            if ($state -eq 'Stopped') { break }
+            if ([DateTime]::UtcNow -ge $deadline) {
+              throw "Timed out waiting for the IIS application pool to stop. Current state: $state"
+            }
+            Start-Sleep -Seconds 2
+          } while ($true)
+
           try {
             Copy-Item -Path (Join-Path $env:ARTIFACT_DIR '*') -Destination $env:DEPLOY_DIR -Recurse -Force -ErrorAction Stop
           }
           finally {
-            Start-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
-          }
-
-          $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
-          if ($state -ne 'Started') {
-            throw "The IIS application pool is not started: $state"
+            $deadline = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+              $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
+              if ($state -eq 'Started') { break }
+              if ([DateTime]::UtcNow -ge $deadline) {
+                throw "Timed out waiting for the IIS application pool to start. Current state: $state. Check the WAS and W3SVC services and Windows event logs."
+              }
+              if ($state -eq 'Stopped') {
+                try {
+                  Start-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
+                }
+                catch {
+                  if ($_.Exception.HResult -ne -2147023835) { throw }
+                  Write-Warning "IIS cannot accept the start request yet; retrying: $($_.Exception.Message)"
+                }
+              }
+              Start-Sleep -Seconds 2
+            } while ($true)
           }
