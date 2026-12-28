@@ -34,9 +34,9 @@ See the [project README](../../README.md#net-web-host) for server prerequisites.
 ## Deploy to Lightsail
 
 On a push to `master`, the **deploy** job runs on the Windows self-hosted runner
-installed on the Lightsail server. It downloads `dotnet-web-host`, copies its
-files into the deployment directory, restarts the ASP.NET Windows service, and
-checks that the service is active. Pull requests, release branches, and manual
+installed on the Lightsail server. It downloads `dotnet-web-host`, stops the IIS
+application pool, copies the files into the deployment directory, then starts
+the pool and checks its state. Pull requests, release branches, and manual
 runs do not deploy.
 
 Configure these Actions variables for the `DEV` environment under **Settings →
@@ -44,13 +44,13 @@ Environments → DEV → Environment variables**:
 
 | Variable | Value |
 | --- | --- |
-| `LIGHTSAIL_DEPLOY_DIR` | Absolute Windows path to the app directory, such as `C:\Apps\NeonBastion`; create it and grant the runner account write access. |
-| `LIGHTSAIL_SERVICE_NAME` | The Windows service name for the ASP.NET app, such as `NeonBastion`. |
+| `LIGHTSAIL_DEPLOY_DIR` | Absolute path to the IIS site's existing directory, such as `C:\deploy\tower-defense-v2`; grant the runner account write access. |
+| `LIGHTSAIL_APP_POOL_NAME` | The IIS application pool name, such as `TowerDefenseX1`. |
 
-The server must have the .NET 10 ASP.NET Core runtime installed and a Windows
-service configured to run `dotnet WebHost.dll` from that directory. The runner
-account needs permission to stop and start that service. Keep the deployment
-runner restricted to trusted repository code.
+The server must have IIS, its PowerShell management tools, and the .NET 10
+ASP.NET Core Hosting Bundle installed, with the site configured for the deployment
+directory and application pool. The runner account needs permission to stop and
+start that pool. Keep the deployment runner restricted to trusted repository code.
 
 ## Test the Lightsail self-hosted runner
 
@@ -107,9 +107,9 @@ Line numbers refer to [`deploy.yml`](deploy.yml).
 | 37–38 | `npm ci`, `npm run build -- --base=./` | Installs dependencies and builds the frontend for the host. |
 | 39 | `dotnet publish ...` | Publishes the .NET host and frontend into `host-publish`. |
 | 40–44 | `actions/upload-artifact@v4` | Uploads `host-publish` as `dotnet-web-host`, failing if no files are found. |
-| 46–50 | `deploy:` | Runs only on pushes to `master`, after both the test/build and package jobs succeed, on the Windows self-hosted runner. |
-| 52–56 | `actions/download-artifact@v4` | Downloads the published host artifact onto the Lightsail runner. |
-| 57–85 | Copy, restart, verify | Validates deployment variables and directory, copies the published files, then restarts and checks the Windows service. |
+| 46–51 | `deploy:` | Runs only on pushes to `master`, after both the test/build and package jobs succeed, in `DEV` on the Windows self-hosted runner. |
+| 53–57 | `actions/download-artifact@v4` | Downloads the published host artifact onto the Lightsail runner. |
+| 58 onward | Copy, restart, verify | Validates deployment variables and directory, stops the IIS application pool, copies the published files, then starts and checks the pool. |
 
 To inspect a run or download its artifact, open **Actions → Build and package**
 and select the run. The workflow does not disable any existing GitHub Pages

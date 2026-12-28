@@ -40,7 +40,7 @@ with `ASPNETCORE_URLS` as appropriate for the server. In production, serve the
 app over HTTPS (for example, through a reverse proxy); WebGPU requires a secure
 context. The GitHub Actions workflow also produces a `dotnet-web-host` artifact,
 and deploys it to the Lightsail server on pushes to `master`. Configure the
-deployment directory and Windows service as described in the
+deployment directory and IIS application pool as described in the
 [workflow documentation](.github/workflows/README.md#deploy-to-lightsail).
 
 ## How to play

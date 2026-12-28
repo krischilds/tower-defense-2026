@@ -55,11 +55,11 @@ jobs:
         with:
           name: dotnet-web-host
           path: ${{ runner.temp }}\dotnet-web-host
-      - name: Copy files and restart the web service
+      - name: Copy files and restart the IIS application pool
         env:
           ARTIFACT_DIR: ${{ runner.temp }}\dotnet-web-host
           DEPLOY_DIR: ${{ vars.LIGHTSAIL_DEPLOY_DIR }}
-          SERVICE_NAME: ${{ vars.LIGHTSAIL_SERVICE_NAME }}
+          APP_POOL_NAME: ${{ vars.LIGHTSAIL_APP_POOL_NAME }}
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -67,8 +67,8 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:DEPLOY_DIR) -or $env:DEPLOY_DIR -notmatch '^[A-Za-z]:\\.+$') {
             throw 'Set LIGHTSAIL_DEPLOY_DIR to an absolute Windows application directory, such as C:\Apps\NeonBastion.'
           }
-          if ([string]::IsNullOrWhiteSpace($env:SERVICE_NAME)) {
-            throw 'Set LIGHTSAIL_SERVICE_NAME to the Windows service name.'
+          if ([string]::IsNullOrWhiteSpace($env:APP_POOL_NAME)) {
+            throw 'Set LIGHTSAIL_APP_POOL_NAME to the IIS application pool name.'
           }
           if (-not (Test-Path -LiteralPath $env:DEPLOY_DIR -PathType Container)) {
             throw 'The deployment directory must already exist.'
@@ -77,17 +77,17 @@ jobs:
             throw 'The downloaded artifact does not contain WebHost.dll.'
           }
 
-          $service = Get-Service -Name $env:SERVICE_NAME -ErrorAction Stop
-          Stop-Service -InputObject $service -ErrorAction Stop
+          Import-Module WebAdministration -ErrorAction Stop
+          Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop | Out-Null
+          Stop-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
           try {
             Copy-Item -Path (Join-Path $env:ARTIFACT_DIR '*') -Destination $env:DEPLOY_DIR -Recurse -Force -ErrorAction Stop
           }
           finally {
-            Start-Service -Name $env:SERVICE_NAME -ErrorAction Stop
+            Start-WebAppPool -Name $env:APP_POOL_NAME -ErrorAction Stop
           }
 
-          $service = Get-Service -Name $env:SERVICE_NAME -ErrorAction Stop
-          $service.WaitForStatus(
-            [System.ServiceProcess.ServiceControllerStatus]::Running,
-            [TimeSpan]::FromSeconds(30)
-          )
+          $state = (Get-WebAppPoolState -Name $env:APP_POOL_NAME -ErrorAction Stop).Value
+          if ($state -ne 'Started') {
+            throw "The IIS application pool is not started: $state"
+          }
