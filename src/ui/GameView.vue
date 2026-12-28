@@ -652,8 +652,8 @@ body,
   min-width: 56px;
   min-height: 48px;
   padding: 8px;
-  color: #cfe6ff;
-  background: #10233e;
+  color: #ffffff;
+  background: #014bb3;
   border: 1px solid #1f8fff88;
   border-right: 0;
   border-radius: 8px 0 0 8px;
