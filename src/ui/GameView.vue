@@ -255,11 +255,15 @@ function onTap(t: { x: number; y: number } | null) {
     return;
   }
   if (store.placing) {
-    const res = world.placeTower(store.placing, t.x, t.y);
+    const towerId = store.placing;
+    const res = world.placeTower(towerId, t.x, t.y);
     if (res.ok) {
       syncStore();
-      // Stay in placement mode so several towers can be built quickly.
-    } else toast(REASONS[res.reason]);
+      if (world.credits < getTowerDef(towerId).cost) clearSelection();
+    } else {
+      toast(REASONS[res.reason]);
+      if (res.reason === 'insufficient-funds') clearSelection();
+    }
     return;
   }
   const same = store.selected && store.selected.x === t.x && store.selected.y === t.y;
@@ -491,7 +495,7 @@ onBeforeUnmount(() => {
             <div class="controls">
               <button title="Rotate left (Q)" @click="game?.rotate(-Math.PI / 4)">⟲</button>
               <button title="Rotate right (E)" @click="game?.rotate(Math.PI / 4)">⟳</button>
-              <button class="view-preset active" title="Top-down view" aria-label="Top-down view" aria-pressed="true" @click="game?.topDownView()">Top-down</button>
+              <button class="view-preset active" title="Center view" aria-label="Center view" aria-pressed="true" @click="game?.topDownView()">Center</button>
               <button title="Zoom in" @click="game?.zoom(0.8)">＋</button>
               <button title="Zoom out" @click="game?.zoom(1.25)">－</button>
             </div>
@@ -602,6 +606,7 @@ body,
   flex-direction: column;
   min-width: 90px;
   backdrop-filter: blur(6px);
+  text-align: center;
 }
 .stat.wide {
   flex: 1;

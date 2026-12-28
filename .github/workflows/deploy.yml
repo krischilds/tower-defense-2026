@@ -42,3 +42,51 @@ jobs:
           name: dotnet-web-host
           path: host-publish
           if-no-files-found: error
+
+  deploy:
+    name: Deploy to Lightsail
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [build, publish-web-host]
+    runs-on: [self-hosted, windows]
+    steps:
+      - name: Download published host
+        uses: actions/download-artifact@v4
+        with:
+          name: dotnet-web-host
+          path: ${{ runner.temp }}\dotnet-web-host
+      - name: Copy files and restart the web service
+        env:
+          ARTIFACT_DIR: ${{ runner.temp }}\dotnet-web-host
+          DEPLOY_DIR: ${{ vars.LIGHTSAIL_DEPLOY_DIR }}
+          SERVICE_NAME: ${{ vars.LIGHTSAIL_SERVICE_NAME }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ([string]::IsNullOrWhiteSpace($env:DEPLOY_DIR) -or $env:DEPLOY_DIR -notmatch '^[A-Za-z]:\\.+$') {
+            throw 'Set LIGHTSAIL_DEPLOY_DIR to an absolute Windows application directory, such as C:\Apps\NeonBastion.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:SERVICE_NAME)) {
+            throw 'Set LIGHTSAIL_SERVICE_NAME to the Windows service name.'
+          }
+          if (-not (Test-Path -LiteralPath $env:DEPLOY_DIR -PathType Container)) {
+            throw 'The deployment directory must already exist.'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $env:ARTIFACT_DIR 'WebHost.dll') -PathType Leaf)) {
+            throw 'The downloaded artifact does not contain WebHost.dll.'
+          }
+
+          $service = Get-Service -Name $env:SERVICE_NAME -ErrorAction Stop
+          Stop-Service -InputObject $service -ErrorAction Stop
+          try {
+            Copy-Item -Path (Join-Path $env:ARTIFACT_DIR '*') -Destination $env:DEPLOY_DIR -Recurse -Force -ErrorAction Stop
+          }
+          finally {
+            Start-Service -Name $env:SERVICE_NAME -ErrorAction Stop
+          }
+
+          $service = Get-Service -Name $env:SERVICE_NAME -ErrorAction Stop
+          $service.WaitForStatus(
+            [System.ServiceProcess.ServiceControllerStatus]::Running,
+            [TimeSpan]::FromSeconds(30)
+          )

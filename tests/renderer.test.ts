@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FORCE_WEBGL } from '../src/config';
 import { createRenderer } from '../src/render/renderer';
 
 const mocks = vi.hoisted(() => ({
@@ -25,11 +26,15 @@ beforeEach(() => {
 });
 
 describe('renderer initialization', () => {
-  it('allows Three.js to select the graphics backend without requiring navigator.gpu', async () => {
+  it('passes the configured WebGL setting without requiring navigator.gpu', async () => {
     const canvas = {} as HTMLCanvasElement;
     const renderer = await createRenderer(canvas);
 
-    expect(mocks.construct).toHaveBeenCalledWith({ canvas, antialias: true });
+    expect(mocks.construct).toHaveBeenCalledWith({
+      canvas,
+      antialias: true,
+      forceWebGL: FORCE_WEBGL,
+    });
     expect(mocks.init).toHaveBeenCalledOnce();
     expect(renderer).toBeDefined();
   });

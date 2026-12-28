@@ -1,15 +1,17 @@
 # GitHub Actions workflow
 
 The [Build and package workflow](deploy.yml) tests and builds the game and
-produces a downloadable .NET web-host artifact. It does not deploy the site.
+produces a downloadable .NET web-host artifact. Pushes to `master` also deploy
+that artifact to the Lightsail server through its self-hosted runner.
 
 ## When it runs
 
 | Trigger | Behavior |
 | --- | --- |
-| Push to `master` or a branch beginning with `release` | Test and build the frontend; package the .NET host |
-| Pull request targeting `master` or a branch beginning with `release` | Test and build the frontend; package the .NET host |
-| Manual run on any branch | Test and build the frontend; package the .NET host |
+| Push to `master` | Test/build, package the host, then deploy to Lightsail |
+| Push to a branch beginning with `release` | Test and build the frontend; package the .NET host |
+| Pull request targeting `master` or a branch beginning with `release` | Test and build the frontend; package the .NET host; no deployment |
+| Manual run on any branch | Test and build the frontend; package the .NET host; no deployment |
 
 Examples of matching release branches include `release`, `release-1.0`,
 `release/1.0`, and `release/1.0/fix`. Other branches do not trigger a push
@@ -26,17 +28,64 @@ The **build** job runs on Ubuntu, installs dependencies with `npm ci`, runs
 The independent **publish-web-host** job builds the frontend, publishes the
 .NET 10 host, and uploads the result as the `dotnet-web-host` workflow artifact.
 Because the jobs are independent, this artifact can be uploaded even if tests
-fail. It is not deployed automatically. See the [project README](../../README.md#net-web-host)
-for local hosting and server prerequisites.
+fail. The deploy job waits for both jobs to succeed before using it.
+See the [project README](../../README.md#net-web-host) for server prerequisites.
+
+## Deploy to Lightsail
+
+On a push to `master`, the **deploy** job runs on the Windows self-hosted runner
+installed on the Lightsail server. It downloads `dotnet-web-host`, copies its
+files into the deployment directory, restarts the ASP.NET Windows service, and
+checks that the service is active. Pull requests, release branches, and manual
+runs do not deploy.
+
+Configure these repository Actions variables under **Settings → Secrets and
+variables → Actions → Variables**:
+
+| Variable | Value |
+| --- | --- |
+| `LIGHTSAIL_DEPLOY_DIR` | Absolute Windows path to the app directory, such as `C:\Apps\NeonBastion`; create it and grant the runner account write access. |
+| `LIGHTSAIL_SERVICE_NAME` | The Windows service name for the ASP.NET app, such as `NeonBastion`. |
+
+The server must have the .NET 10 ASP.NET Core runtime installed and a Windows
+service configured to run `dotnet WebHost.dll` from that directory. The runner
+account needs permission to stop and start that service. Keep the deployment
+runner restricted to trusted repository code.
 
 ## Test the Lightsail self-hosted runner
 
-The [Test self-hosted runner workflow](test-runner.yml) runs the frontend tests
-on a GitHub Actions runner registered on the Lightsail server. It runs only
-when manually started; open **Actions → Test self-hosted runner → Run workflow**
-and choose a branch. The workflow must be present on the default branch for
-manual runs to be available. It uses the runner's `self-hosted` label, sets up
-Node.js 22, installs dependencies with `npm ci`, and runs `npm test`.
+The [Test self-hosted runner workflow](test-runner.yml) verifies that a
+self-hosted GitHub Actions runner can check out this repository and run the
+frontend test suite. It runs only when manually started, so pushes and pull
+requests do not automatically execute jobs on the Lightsail server.
+
+### Before running it
+
+- Register the Lightsail runner with this repository (or its organization) and
+  confirm it is online in **Settings → Actions → Runners**.
+- The workflow targets the standard `self-hosted` runner label. If multiple
+  self-hosted runners can access the repository, GitHub may choose any
+  available matching runner; add and target a custom label if the job must run
+  on a particular machine.
+- Keep `test-runner.yml` on the repository's default branch so GitHub offers
+  the manual run.
+
+### Start a run
+
+1. Open the repository's **Actions** tab.
+2. Select **Test self-hosted runner** from the workflow list.
+3. Select **Run workflow**, choose the branch to test, and confirm **Run
+   workflow**.
+4. Open the new run to follow the job and inspect its logs. A green check means
+   all steps passed; a red X identifies a failed step and its log.
+
+### What the workflow does
+
+The `test` job requests an available runner labeled `self-hosted`, checks out
+the selected branch, sets up Node.js 22, installs the exact dependencies from
+`package-lock.json` with `npm ci`, then runs `npm test` (Vitest). A failure in
+any step fails the job and prevents later steps from running. This workflow
+tests the frontend; it does not deploy the site or modify Lightsail resources.
 
 ## `deploy.yml` line by line
 
@@ -58,6 +107,9 @@ Line numbers refer to [`deploy.yml`](deploy.yml).
 | 37–38 | `npm ci`, `npm run build -- --base=./` | Installs dependencies and builds the frontend for the host. |
 | 39 | `dotnet publish ...` | Publishes the .NET host and frontend into `host-publish`. |
 | 40–44 | `actions/upload-artifact@v4` | Uploads `host-publish` as `dotnet-web-host`, failing if no files are found. |
+| 46–50 | `deploy:` | Runs only on pushes to `master`, after both the test/build and package jobs succeed, on the Windows self-hosted runner. |
+| 52–56 | `actions/download-artifact@v4` | Downloads the published host artifact onto the Lightsail runner. |
+| 57–85 | Copy, restart, verify | Validates deployment variables and directory, copies the published files, then restarts and checks the Windows service. |
 
 To inspect a run or download its artifact, open **Actions → Build and package**
 and select the run. The workflow does not disable any existing GitHub Pages

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef } from 'vue';
+import { APP_TITLE, BUILD_NAME, BUILD_TIMESTAMP } from '../config';
 import { MAPS } from '../data/maps';
 import { completeLevel, isLevelUnlocked, loadCompletedLevels, saveCompletedLevels } from './levelProgress';
 
@@ -52,7 +53,8 @@ function finishLevel() {
 <template>
   <main v-if="activeIndex === null" class="level-select">
     <section class="level-panel" aria-labelledby="level-title">
-      <h1 id="level-title">Select a level</h1>
+      <h1 class="app-title">{{ APP_TITLE }}</h1>
+      <h2 id="level-title">Select a level</h2>
       <p>Complete each level to unlock the next.</p>
       <p v-if="levelError" role="alert">{{ levelError }}</p>
       <div class="level-list">
@@ -68,6 +70,10 @@ function finishLevel() {
           <span v-else-if="!isLevelUnlocked(MAPS, completed, index)" class="level-locked">Locked</span>
         </button>
       </div>
+      <footer class="build-info">
+        <span>Build: {{ BUILD_NAME }}</span>
+        <time :datetime="BUILD_TIMESTAMP">Built: {{ BUILD_TIMESTAMP }}</time>
+      </footer>
     </section>
   </main>
   <component
@@ -107,7 +113,12 @@ html, body, #app {
   border-radius: 12px;
   background: #0a1426;
 }
-.level-panel h1 { margin: 0 0 8px; color: #4dd2ff; }
+.app-title {
+    margin: 0 0 28px;
+    color: #ff8b6a;
+    text-align: center;
+}
+.level-panel h2 { margin: 0 0 8px; font-size: 1.2rem; }
 .level-panel p { margin: 0 0 20px; color: #9fb8dc; }
 .level-list { display: grid; gap: 10px; }
 .level-list button {
@@ -127,6 +138,14 @@ html, body, #app {
 .level-list button:focus-visible { outline: 2px solid #ffd34d; outline-offset: 2px; }
 .level-complete { color: #2bffb0; font-size: 1.25em; font-weight: bold; }
 .level-locked { color: #9fb8dc; font-size: 0.85em; }
+.build-info {
+  display: grid;
+  gap: 4px;
+  margin-top: 20px;
+  color: #7189aa;
+  font-size: 0.75rem;
+  text-align: center;
+}
 .progress-warning {
   position: fixed;
   z-index: 100;
