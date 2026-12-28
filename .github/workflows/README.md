@@ -39,8 +39,8 @@ files into the deployment directory, restarts the ASP.NET Windows service, and
 checks that the service is active. Pull requests, release branches, and manual
 runs do not deploy.
 
-Configure these repository Actions variables under **Settings → Secrets and
-variables → Actions → Variables**:
+Configure these Actions variables for the `DEV` environment under **Settings →
+Environments → DEV → Environment variables**:
 
 | Variable | Value |
 | --- | --- |

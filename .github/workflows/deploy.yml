@@ -47,6 +47,7 @@ jobs:
     name: Deploy to Lightsail
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [build, publish-web-host]
+    environment: DEV
     runs-on: [self-hosted, windows]
     steps:
       - name: Download published host
