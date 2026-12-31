@@ -56,7 +56,7 @@ describe('CameraController top-down view', () => {
     const element = Object.assign(new EventTarget(), { style: {}, clientHeight: 600 }) as HTMLElement;
     const camera = new THREE.PerspectiveCamera(aspect < 1 ? 55 : 40, aspect, 0.1, 200);
     const controls = new CameraController(camera, element, true);
-    const grid = Grid.fromMap(MAPS[0]);
+    const grid = Grid.fromMap({ ...MAPS[0], rows: MAPS[0].rows.map((row) => row.replace(/T/g, '#')) });
     const field = new Battlefield(grid);
     controls.fitBoard(grid.width, grid.height);
 

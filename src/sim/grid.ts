@@ -1,21 +1,31 @@
 export type TileType = 'buildable' | 'blocked' | 'spawn' | 'objective';
 
+export const TILE_HEIGHT = 0.2;
+export const BLOCK_HEIGHT = 0.9;
+export const TALL_BLOCK_HEIGHT = 4;
+
 export interface Tile {
   x: number;
   y: number;
   type: TileType;
+  tall?: boolean;
+}
+
+export function tileHeight(tile: Tile): number {
+  return tile.tall ? TALL_BLOCK_HEIGHT : tile.type === 'blocked' ? BLOCK_HEIGHT : TILE_HEIGHT;
 }
 
 export interface MapDefinition {
   id: string;
   name: string;
-  /** One string per row; chars: '.' buildable, '#' blocked, 'S' spawn, 'O' objective. */
+  /** One string per row; chars: '.' buildable, '#' blocked, 'T' tall blocked, 'S' spawn, 'O' objective. */
   rows: string[];
 }
 
 const CHAR_TO_TYPE: Record<string, TileType> = {
   '.': 'buildable',
   '#': 'blocked',
+  T: 'blocked',
   S: 'spawn',
   O: 'objective',
 };
@@ -46,6 +56,7 @@ export class Grid {
         const type = CHAR_TO_TYPE[ch];
         if (!type) throw new Error(`Unknown map character '${ch}' at ${x},${y}`);
         grid.tiles[y * width + x].type = type;
+        if (ch === 'T') grid.tiles[y * width + x].tall = true;
       });
     });
     return grid;

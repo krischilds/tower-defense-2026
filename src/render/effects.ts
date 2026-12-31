@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { World } from '../sim/world';
 import type { GameEvent } from '../sim/types';
+import { tileHeight } from '../sim/grid';
 import { getEffectiveTowerDef } from '../data/towers';
 
 const MAX_PARTICLES = 400;
@@ -12,12 +13,20 @@ interface Bolt {
   ttl: number;
 }
 
+interface Explosion {
+  root: THREE.Group;
+  flames: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; offset: THREE.Vector3; size: number }[];
+  ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  elapsed: number;
+}
+
 /** Projectiles, beams, lightning and particles. Purely visual; driven by sim state and events. */
 export class EffectsRenderer {
   readonly group = new THREE.Group();
   private projectiles = new Map<number, THREE.Object3D>();
   private beams = new Map<number, THREE.Mesh>();
   private bolts: Bolt[] = [];
+  private explosions: Explosion[] = [];
   private mats = new Map<number, THREE.MeshBasicMaterial>();
   private shellMats = new Map<number, THREE.MeshStandardMaterial>();
   private missileMats = new Map<number, THREE.MeshBasicMaterial>();
@@ -34,6 +43,24 @@ export class EffectsRenderer {
   ], 16);
   private missileBody = new THREE.CylinderGeometry(0.08, 0.08, 0.3, 16);
   private missileNose = new THREE.ConeGeometry(0.08, 0.17, 16);
+  private bomb = new THREE.SphereGeometry(0.17, 16, 12);
+  private bombMaterial = new THREE.MeshStandardMaterial({ color: 0x454a52, metalness: 0.65, roughness: 0.4 });
+  private blastTile = new THREE.PlaneGeometry(0.94, 0.94).rotateX(-Math.PI / 2);
+  // Add a fraction of the existing pixel color so every tile keeps its hue.
+  private blastMaterial = new THREE.MeshBasicMaterial({
+    color: new THREE.Color().setRGB(0.7, 0.7, 0.7),
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+  });
+  private flamePlane = new THREE.PlaneGeometry(1, 1);
+  private shockwave = new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2);
+  private flameTexture: THREE.DataTexture;
   private missileFin: THREE.ExtrudeGeometry;
   private missileBodyMaterial = new THREE.MeshStandardMaterial({
     color: 0xaab4bc, metalness: 0.6, roughness: 0.45, transparent: true, depthTest: false, depthWrite: false,
@@ -76,6 +103,26 @@ export class EffectsRenderer {
     this.missileFin = new THREE.ExtrudeGeometry(fin, { depth: 0.015, bevelEnabled: false });
     this.missileFin.translate(0, 0, -0.0075);
 
+    const flameSize = 64;
+    const flamePixels = new Uint8Array(flameSize * flameSize * 4);
+    for (let y = 0; y < flameSize; y++) {
+      for (let x = 0; x < flameSize; x++) {
+        const px = (x + 0.5) / flameSize * 2 - 1;
+        const py = (y + 0.5) / flameSize * 2 - 1;
+        const distance = Math.hypot(px, py);
+        const noise = Math.sin(x * 0.47 + Math.sin(y * 0.23) * 2) * Math.sin(y * 0.38 + Math.cos(x * 0.21) * 2);
+        const edge = Math.max(0, Math.min(1, (1 - distance + noise * 0.18) * 3));
+        const heat = Math.max(0, 1 - distance);
+        const offset = (y * flameSize + x) * 4;
+        flamePixels.set([255, Math.round(65 + 190 * heat), Math.round(10 + 210 * heat * heat), Math.round(edge * 210)], offset);
+      }
+    }
+    this.flameTexture = new THREE.DataTexture(flamePixels, flameSize, flameSize);
+    this.flameTexture.colorSpace = THREE.SRGBColorSpace;
+    this.flameTexture.magFilter = THREE.LinearFilter;
+    this.flameTexture.minFilter = THREE.LinearFilter;
+    this.flameTexture.needsUpdate = true;
+
     if (!particlesEnabled) return;
     const textureSize = 64;
     const pixels = new Uint8Array(textureSize * textureSize * 4);
@@ -117,7 +164,7 @@ export class EffectsRenderer {
   }
 
   update(world: World, dt: number, camera: THREE.Camera) {
-    for (const ev of world.drainEvents()) this.handle(ev);
+    for (const ev of world.drainEvents()) this.handle(ev, world);
     this.syncProjectiles(world);
     if (this.particlesEnabled) {
       const liveMissiles = new Set(world.projectiles.filter((p) => p.kind === 'missile').map((p) => p.id));
@@ -125,6 +172,7 @@ export class EffectsRenderer {
     }
     this.syncBeams(world);
     this.updateBolts(dt);
+    this.updateExplosions(dt, camera);
     this.updateParticles(dt, camera);
   }
 
@@ -132,9 +180,11 @@ export class EffectsRenderer {
     for (const projectile of this.projectiles.values()) this.group.remove(projectile);
     for (const beam of this.beams.values()) this.group.remove(beam);
     for (const bolt of this.bolts) bolt.meshes.forEach((mesh) => this.group.remove(mesh));
+    for (const explosion of this.explosions) this.removeExplosion(explosion);
     this.projectiles.clear();
     this.beams.clear();
     this.bolts = [];
+    this.explosions = [];
     this.smokeDistance.clear();
     this.pLife.fill(0);
     this.pNext = 0;
@@ -142,6 +192,7 @@ export class EffectsRenderer {
   }
 
   dispose() {
+    this.reset();
     this.unitCyl.dispose();
     this.mats.forEach((material) => material.dispose());
     this.shell.dispose();
@@ -149,6 +200,13 @@ export class EffectsRenderer {
     this.missileMats.forEach((material) => material.dispose());
     this.missileBody.dispose();
     this.missileNose.dispose();
+    this.bomb.dispose();
+    this.bombMaterial.dispose();
+    this.blastTile.dispose();
+    this.blastMaterial.dispose();
+    this.flamePlane.dispose();
+    this.shockwave.dispose();
+    this.flameTexture.dispose();
     this.missileFin.dispose();
     this.missileBodyMaterial.dispose();
     this.particles?.geometry.dispose();
@@ -176,7 +234,23 @@ export class EffectsRenderer {
     return m;
   }
 
-  private handle(ev: GameEvent) {
+  private handle(ev: GameEvent, world: World) {
+    if (ev.type === 'bombBlast') {
+      const meshes = ev.tiles.map((position) => {
+        const tile = world.grid.get(position.x, position.y);
+        if (!tile) throw new Error(`Invalid blast tile at ${position.x},${position.y}`);
+        const mesh = new THREE.Mesh(this.blastTile, this.blastMaterial);
+        mesh.name = 'bomb-blast';
+        mesh.position.copy(this.toWorld(tile.x, tile.y, tileHeight(tile) + 0.03));
+        mesh.renderOrder = -1;
+        this.group.add(mesh);
+        return mesh;
+      });
+      this.bolts.push({ meshes, ttl: 0.3 });
+      this.explode(this.toWorld(ev.x, ev.y, ev.height));
+      return;
+    }
+    if (ev.type === 'hit' && ev.big) this.explode(this.toWorld(ev.x, ev.y, ev.blocked ? 1 : 0.45));
     if (!this.particlesEnabled && ev.type === 'hit') {
       const impact = new THREE.Mesh(this.unitCyl, this.material(ev.color));
       const radius = ev.big ? 0.25 : 0.12;
@@ -274,14 +348,16 @@ export class EffectsRenderer {
       live.add(p.id);
       let m = this.projectiles.get(p.id);
       if (!m) {
-        m = p.kind === 'missile' ? this.makeMissile(p.color) : new THREE.Mesh(this.shell, this.shellMaterial(p.color));
-        m.traverse((object) => {
+        m = p.kind === 'bomb' ? new THREE.Mesh(this.bomb, this.bombMaterial)
+          : p.kind === 'missile' ? this.makeMissile(p.color) : new THREE.Mesh(this.shell, this.shellMaterial(p.color));
+        if (p.kind === 'bomb') m.name = 'bomb';
+        else m.traverse((object) => {
           if (object instanceof THREE.Mesh) object.renderOrder = 100;
         });
         this.projectiles.set(p.id, m);
         this.group.add(m);
       }
-      m.position.copy(this.toWorld(p.x, p.y, 0.8));
+      m.position.copy(this.toWorld(p.x, p.y, p.kind === 'bomb' ? p.height : 0.8));
       this.tmpV.set(p.dx, 0, p.dy).normalize();
       if (this.tmpV.lengthSq() > 0) m.quaternion.setFromUnitVectors(UP, this.tmpV);
     }
@@ -324,6 +400,81 @@ export class EffectsRenderer {
       b.meshes.forEach((m) => this.group.remove(m));
       return false;
     });
+  }
+
+  private explode(position: THREE.Vector3) {
+    const root = new THREE.Group();
+    root.name = 'explosion';
+    root.position.copy(position);
+    const offsets = this.particlesEnabled
+      ? [[0, 0, 0, 1.5], [-0.32, 0.12, 0.04, 1], [0.3, 0.1, -0.08, 1.1], [0.04, 0.28, 0.25, 1], [-0.04, 0.2, -0.26, 0.9]]
+      : [[0, 0, 0, 1.5], [0.2, 0.12, -0.1, 1]];
+    const flames = offsets.map(([x, y, z, size]) => {
+      const mesh = new THREE.Mesh(this.flamePlane, new THREE.MeshBasicMaterial({
+        map: this.flameTexture, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
+      }));
+      mesh.name = 'explosion-flame';
+      root.add(mesh);
+      return { mesh, offset: new THREE.Vector3(x, y, z), size };
+    });
+    const ring = new THREE.Mesh(this.shockwave, new THREE.MeshBasicMaterial({
+      color: 0xffae51, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    }));
+    ring.position.y = 0.03;
+    root.add(ring);
+    this.group.add(root);
+    this.explosions.push({ root, flames, ring, elapsed: 0 });
+    if (this.particlesEnabled) {
+      this.burst(position, 0xff8a26, 24, 4, 0.14);
+      this.burst(position, 0xffe6a0, 12, 5, 0.08);
+      this.explosionSmoke(position);
+    }
+  }
+
+  private updateExplosions(dt: number, camera: THREE.Camera) {
+    camera.getWorldQuaternion(this.tmpQ);
+    this.explosions = this.explosions.filter((explosion) => {
+      explosion.elapsed += dt;
+      const progress = Math.min(1, explosion.elapsed / 0.9);
+      if (progress >= 1) {
+        this.removeExplosion(explosion);
+        return false;
+      }
+      const expansion = 0.25 + 1.3 * Math.min(1, progress * 4);
+      for (const { mesh, offset, size } of explosion.flames) {
+        mesh.quaternion.copy(this.tmpQ);
+        mesh.position.copy(offset).multiplyScalar(expansion);
+        mesh.position.y += 0.1 + progress * 0.65;
+        mesh.scale.setScalar(size * expansion);
+        mesh.material.opacity = 0.9 * Math.pow(1 - progress, 1.5);
+      }
+      explosion.ring.scale.setScalar(0.15 + 1.35 * Math.sqrt(progress));
+      explosion.ring.material.opacity = 0.7 * Math.pow(1 - progress, 2);
+      return true;
+    });
+  }
+
+  private removeExplosion(explosion: Explosion) {
+    this.group.remove(explosion.root);
+    for (const { mesh } of explosion.flames) mesh.material.dispose();
+    explosion.ring.material.dispose();
+  }
+
+  private explosionSmoke(at: THREE.Vector3) {
+    if (!this.particles || !this.smokeParticles) return;
+    for (let n = 0; n < 16; n++) {
+      const i = this.pNext++ % MAX_PARTICLES;
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.3 + Math.random() * 1.2;
+      this.pPos.set([at.x, at.y, at.z], i * 3);
+      this.pVel.set([Math.cos(angle) * speed, 0.7 + Math.random() * 1.2, Math.sin(angle) * speed], i * 3);
+      this.pMax[i] = this.pLife[i] = 1 + Math.random() * 0.7;
+      this.pSize[i] = 0.2 + Math.random() * 0.2;
+      this.pSmoke[i] = 1;
+      this.tmpM.makeScale(0, 0, 0);
+      this.particles.setMatrixAt(i, this.tmpM);
+    }
   }
 
   private burst(at: THREE.Vector3, color: number, n: number, speed: number, size: number) {

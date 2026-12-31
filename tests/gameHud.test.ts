@@ -16,5 +16,7 @@ describe('game HUD', () => {
     expect(hud).toContain('<span>LEVEL</span><b>3</b>');
     expect(hud).toContain('<span>ENEMIES REMAINING</span><b>0</b>');
     expect(hud).toMatch(/LEVEL.*WAVE.*ENEMIES REMAINING.*CORE.*CREDITS/);
+    expect(html).toContain('Catapult');
+    expect(html).toContain('20 · [5]');
   });
 });

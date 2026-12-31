@@ -60,12 +60,17 @@ The wave countdown shows the time remaining before enemies arrive; it pauses wit
 
 Cannon and missile towers turn toward their targets before firing. Their shots lead moving targets but can miss; missiles from upgraded towers can make one wide turn back toward their original target after a miss. Projectiles explode on blocked tiles, dealing their usual splash damage at the impact point.
 
+The Catapult swings its arm as it lobs high-damage bombs up to six tiles toward a target's position when fired. Each bomb explodes on landing or when it strikes a wall, damaging enemies in the impact tile and its eight neighboring tiles. Bombs arc over low walls; taller walls can block them, depending on the arc and where the wall is along the flight path.
+
+Explosive impacts show a fireball and shockwave; WebGPU also adds smoke and sparks.
+
 Each tower has one two-step upgrade chain:
 
 - **Cannon — Siege:** improves splash and range, then increases splash and damage.
 - **Laser — Lance:** improves range and armor penetration, then extends range and fully penetrates armor.
 - **Tesla — Storm:** increases chain coverage, then adds more jumps and reduces damage falloff.
 - **Missile — Warhead:** increases damage and range and adds a one-time return maneuver, then adds damage and armor penetration.
+- **Catapult — Ballistics:** raises the bomb's arc and damage with each upgrade.
 
 The base tower is Level 1. Its first upgrade is Level 2; Level 3 is available only after Level 2 is purchased.
 
@@ -77,7 +82,7 @@ The base tower is Level 1. Its first upgrade is Level 2; Level 3 is available on
 | Rotate camera (WebGPU) | Right-drag or Q/E |
 | Top-down view preset (WebGPU) | Top-down button beside the rotation controls |
 | Zoom (WebGPU) | Mouse wheel or pinch |
-| Select a tower to build | 1–4 |
+| Select a tower to build | 1–5 |
 | Cancel placement / selection | 0 or Escape |
 | Sell selected tower | X or Delete |
 | Toggle enemy route display | P |

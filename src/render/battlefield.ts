@@ -1,14 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import type { Grid, TileType } from '../sim/grid';
+import { TILE_HEIGHT, TALL_BLOCK_HEIGHT, tileHeight, type Grid, type Tile, type TileType } from '../sim/grid';
 import type { Point } from '../sim/pathfinding';
 import type { PlacedTower } from '../sim/world';
 import { getEffectiveTowerDef, getTowerDef, type TowerKind } from '../data/towers';
 
 const TILE = 1;
 const GAP = 0.06;
-const TILE_H = 0.2;
-const BLOCK_H = 0.9;
+const TILE_H = TILE_HEIGHT;
+const TALL_BLOCK_H = TALL_BLOCK_HEIGHT;
+const CATAPULT_LAUNCH_DURATION = 0.36;
 const CONSTRUCTION_BAR_WIDTH = 1;
 const CONSTRUCTION_COLOR = new THREE.Color(0xff9d1c);
 
@@ -21,7 +22,7 @@ interface ConstructionVisual {
 
 const COLORS: Record<TileType, number> = {
   buildable: 0x16263d,
-  blocked: 0x2a3550,
+  blocked: 0x9a693e,
   spawn: 0xff3b5c,
   objective: 0x2bffb0,
 };
@@ -39,14 +40,27 @@ export class Battlefield {
   private ghost = new THREE.Group();
   private ghostKey = '';
   private heads = new Map<number, THREE.Object3D>();
+  private catapultLaunches = new Map<number, number>();
   private constructionIndicators = new Map<number, ConstructionVisual>();
   private rangeRing: THREE.Mesh;
   private hover: THREE.Mesh;
   private select: THREE.Mesh;
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TILE_H);
   private raycaster = new THREE.Raycaster();
+  private tallBlocks: { tile: Tile; bounds: THREE.Box3 }[];
 
   constructor(private grid: Grid) {
+    this.tallBlocks = grid.all().filter((tile) => tile.tall).map((tile) => {
+      const base = this.tileToWorld(tile.x, tile.y, 0);
+      const halfWidth = (TILE - GAP) / 2;
+      return {
+        tile,
+        bounds: new THREE.Box3(
+          new THREE.Vector3(base.x - halfWidth, 0, base.z - halfWidth),
+          new THREE.Vector3(base.x + halfWidth, TALL_BLOCK_H, base.z + halfWidth),
+        ),
+      };
+    });
     this.buildBase();
     this.buildTiles();
     this.buildMarkers();
@@ -83,6 +97,18 @@ export class Battlefield {
     this.raycaster.setFromCamera(ndc, camera);
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.ground, hit)) return null;
+    let nearestDistance = this.raycaster.ray.origin.distanceToSquared(hit);
+    let tallTile: TileRef | null = null;
+    for (const { tile, bounds } of this.tallBlocks) {
+      const blockHit = this.raycaster.ray.intersectBox(bounds, new THREE.Vector3());
+      if (!blockHit) continue;
+      const distance = this.raycaster.ray.origin.distanceToSquared(blockHit);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        tallTile = { x: tile.x, y: tile.y };
+      }
+    }
+    if (tallTile) return tallTile;
     const x = Math.floor(hit.x + this.grid.width / 2);
     const y = Math.floor(hit.z + this.grid.height / 2);
     return this.grid.inBounds(x, y) ? { x, y } : null;
@@ -153,6 +179,24 @@ export class Battlefield {
       this.heads.set(t.id, m.userData.head as THREE.Object3D);
       this.towerGroup.add(m);
     }
+    for (const id of this.catapultLaunches.keys()) {
+      if (!this.heads.has(id)) this.catapultLaunches.delete(id);
+    }
+  }
+
+  launchCatapult(towerId: number, time: number) {
+    if (this.heads.get(towerId)?.getObjectByName('catapult-launcher')) this.catapultLaunches.set(towerId, time);
+  }
+
+  resetLaunchAnimations() {
+    for (const id of this.catapultLaunches.keys()) {
+      const launcher = this.heads.get(id)?.getObjectByName('catapult-launcher');
+      if (!launcher) continue;
+      launcher.rotation.x = 0;
+      const payload = launcher.getObjectByName('catapult-payload');
+      if (payload) payload.visible = true;
+    }
+    this.catapultLaunches.clear();
   }
 
   syncConstruction(towers: readonly PlacedTower[], camera: THREE.Camera, time: number) {
@@ -185,7 +229,7 @@ export class Battlefield {
       const head = this.heads.get(t.id);
       if (!head) continue;
       const kind = getEffectiveTowerDef(t).kind;
-      if (kind === 'projectile' || kind === 'missile') {
+      if (kind === 'projectile' || kind === 'missile' || kind === 'bomb') {
         head.rotation.y = t.aim;
         continue;
       }
@@ -254,6 +298,44 @@ export class Battlefield {
       brake.rotation.x = Math.PI / 2;
       brake.position.z = 0.55;
       head.add(barrel, brake);
+    } else if (kind === 'bomb') {
+      const frame = new THREE.Group();
+      frame.name = 'catapult-frame';
+      for (const x of [-0.28, 0.28]) {
+        for (const z of [-0.3, 0.3]) {
+          const start = new THREE.Vector3(x, -0.3, z);
+          const end = new THREE.Vector3(x, 0.13, 0);
+          const direction = end.clone().sub(start);
+          const brace = new THREE.Mesh(new THREE.BoxGeometry(0.08, direction.length(), 0.08), body);
+          brace.position.copy(start).add(end).multiplyScalar(0.5);
+          brace.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+          frame.add(brace);
+        }
+      }
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.7, 16), glow);
+      axle.rotation.z = Math.PI / 2;
+      axle.position.y = 0.13;
+      frame.add(axle);
+      const launcher = new THREE.Group();
+      launcher.name = 'catapult-launcher';
+      launcher.position.y = 0.13;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.86), body);
+      arm.name = 'catapult-arm';
+      arm.rotation.x = Math.PI / 6;
+      arm.position.set(0, 0.04, -0.04);
+      const cup = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), glow);
+      cup.position.set(0, 0.26, -0.42);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.025, 8, 24), glow);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.copy(cup.position);
+      const payload = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0x30353d, metalness: 0.65, roughness: 0.4, transparent, opacity }),
+      );
+      payload.name = 'catapult-payload';
+      payload.position.set(0, 0.3, -0.42);
+      launcher.add(arm, cup, rim, payload);
+      head.add(frame, launcher);
     } else if (kind === 'missile') {
       const launcher = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.3, 0.55, 3, 0.06), body);
       launcher.position.z = 0.2;
@@ -311,13 +393,28 @@ export class Battlefield {
       if (c.userData.spin) c.rotation.y = time * 0.8;
       if (c.userData.bob) c.position.y = c.userData.baseY + Math.sin(time * 2) * 0.1;
     });
+    for (const [id, started] of this.catapultLaunches) {
+      const launcher = this.heads.get(id)?.getObjectByName('catapult-launcher');
+      if (!launcher) {
+        this.catapultLaunches.delete(id);
+        continue;
+      }
+      const progress = Math.min(1, Math.max(0, (time - started) / CATAPULT_LAUNCH_DURATION));
+      const amount = progress < 0.25
+        ? 1 - (1 - progress / 0.25) ** 2
+        : ((1 - progress) / 0.75) ** 2;
+      launcher.rotation.x = 1.05 * amount;
+      const payload = launcher.getObjectByName('catapult-payload');
+      if (payload) payload.visible = progress >= 0.8;
+      if (progress === 1) this.catapultLaunches.delete(id);
+    }
   }
 
   private place(m: THREE.Mesh, t: TileRef | null) {
     m.visible = !!t;
     if (!t) return;
     const tile = this.grid.get(t.x, t.y)!;
-    const h = tile.type === 'blocked' ? BLOCK_H : TILE_H;
+    const h = tileHeight(tile);
     m.position.copy(this.tileToWorld(t.x, t.y, h + 0.02));
   }
 
@@ -366,7 +463,7 @@ export class Battlefield {
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     tiles.forEach((t, i) => {
-      const h = t.type === 'blocked' ? BLOCK_H : TILE_H;
+      const h = tileHeight(t);
       const p = this.tileToWorld(t.x, t.y, 0);
       m.compose(p, new THREE.Quaternion(), new THREE.Vector3(1, h, 1));
       mesh.setMatrixAt(i, m);
@@ -388,7 +485,7 @@ export class Battlefield {
         new THREE.ConeGeometry(0.22, 0.5, 5),
         new THREE.MeshStandardMaterial({ color: 0x6a8cff, emissive: 0x2b4cff, emissiveIntensity: 0.8 }),
       );
-      crystal.position.copy(this.tileToWorld(t.x, t.y, BLOCK_H + 0.25));
+      crystal.position.copy(this.tileToWorld(t.x, t.y, tileHeight(t) + 0.25));
       this.group.add(crystal);
     }
   }

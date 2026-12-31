@@ -2,6 +2,7 @@ import type { Enemy, GameEvent, PlacedTower, Projectile, TargetPriority } from '
 import type { World } from './world';
 import { getEffectiveTowerDef, type TowerDef } from '../data/towers';
 import { getEnemyDef } from '../data/enemies';
+import { BLOCK_HEIGHT, TILE_HEIGHT, tileHeight, type Tile } from './grid';
 
 /** Armor reduces damage multiplicatively; pierce ignores a fraction of the armor. */
 export function armorMultiplier(armor: number, pierce = 0): number {
@@ -23,6 +24,9 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax -
 const MISSILE_TURN_RATE = 6;
 const MISSILE_TURN_MARGIN = 8;
 const TOWER_TURN_RATE = 8;
+// Keep bombs above low walls until they reach the destination, then drop vertically.
+const BOMB_FLIGHT_PORTION = 0.85;
+const BOMB_FLIGHT_HEIGHT = BLOCK_HEIGHT + 0.1;
 
 function score(world: World, tower: PlacedTower, e: Enemy, priority: TargetPriority): number {
   switch (priority) {
@@ -110,10 +114,87 @@ function fireChain(world: World, tower: PlacedTower, def: TowerDef, first: Enemy
   push(world, { type: 'chain', points, color: def.color });
 }
 
+function bombFlightHeight(bomb: Extract<Projectile, { kind: 'bomb' }>, progress: number): number {
+  return BOMB_FLIGHT_HEIGHT + 4 * bomb.arcHeight * progress * (1 - progress);
+}
+
+function bombHeight(bomb: Extract<Projectile, { kind: 'bomb' }>, progress: number): number {
+  if (progress <= BOMB_FLIGHT_PORTION) return bombFlightHeight(bomb, progress / BOMB_FLIGHT_PORTION);
+  const descent = (progress - BOMB_FLIGHT_PORTION) / (1 - BOMB_FLIGHT_PORTION);
+  return BOMB_FLIGHT_HEIGHT + (TILE_HEIGHT - BOMB_FLIGHT_HEIGHT) * descent;
+}
+
+function moveBomb(world: World, bomb: Extract<Projectile, { kind: 'bomb' }>, dt: number): boolean {
+  const end = bomb.distance === 0 ? 1 : Math.min(1, bomb.progress + bomb.speed * dt / bomb.distance);
+  const startFlight = Math.min(1, bomb.progress / BOMB_FLIGHT_PORTION);
+  const endFlight = Math.min(1, end / BOMB_FLIGHT_PORTION);
+  const deltaX = bomb.destination.x - bomb.origin.x;
+  const deltaY = bomb.destination.y - bomb.origin.y;
+  let impact: { progress: number; tile: Tile } | null = null;
+  for (const tile of startFlight < 1 ? world.grid.find('blocked') : []) {
+    let entry = startFlight;
+    let exit = endFlight;
+    for (const [origin, delta, center] of [[bomb.origin.x, deltaX, tile.x], [bomb.origin.y, deltaY, tile.y]]) {
+      if (delta === 0) {
+        if (origin < center - 0.5 || origin > center + 0.5) exit = -1;
+      } else {
+        const a = (center - 0.5 - origin) / delta;
+        const b = (center + 0.5 - origin) / delta;
+        entry = Math.max(entry, Math.min(a, b));
+        exit = Math.min(exit, Math.max(a, b));
+      }
+    }
+    if (entry > exit || (impact && entry >= impact.progress)) continue;
+    const height = tileHeight(tile);
+    if (bombFlightHeight(bomb, entry) > height) {
+      if (bombFlightHeight(bomb, exit) > height) continue;
+      let low = entry;
+      let high = exit;
+      for (let i = 0; i < 30; i++) {
+        const mid = (low + high) / 2;
+        if (bombFlightHeight(bomb, mid) > height) low = mid;
+        else high = mid;
+      }
+      entry = high;
+    }
+    if (!impact || entry < impact.progress) impact = { progress: entry, tile };
+  }
+
+  bomb.progress = impact ? impact.progress * BOMB_FLIGHT_PORTION : end;
+  const flightProgress = Math.min(1, bomb.progress / BOMB_FLIGHT_PORTION);
+  bomb.x = bomb.origin.x + deltaX * flightProgress;
+  bomb.y = bomb.origin.y + deltaY * flightProgress;
+  bomb.height = bombHeight(bomb, bomb.progress);
+  if (!impact && end < 1) return true;
+
+  const centerX = impact?.tile.x ?? Math.floor(bomb.x + 0.5);
+  const centerY = impact?.tile.y ?? Math.floor(bomb.y + 0.5);
+  const tiles = [];
+  for (let y = centerY - 1; y <= centerY + 1; y++) {
+    for (let x = centerX - 1; x <= centerX + 1; x++) {
+      if (world.grid.inBounds(x, y)) tiles.push({ x, y });
+    }
+  }
+  for (const enemy of world.enemies) {
+    if (enemy.health <= 0) continue;
+    const x = Math.floor(enemy.x + 0.5);
+    const y = Math.floor(enemy.y + 0.5);
+    if (world.grid.inBounds(x, y) && Math.abs(x - centerX) <= 1 && Math.abs(y - centerY) <= 1) {
+      damageEnemy(world, enemy, bomb.damage, bomb.pierce);
+    }
+  }
+  push(world, { type: 'bombBlast', x: bomb.x, y: bomb.y, height: bomb.height, color: bomb.color, tiles });
+  return false;
+}
+
 function moveProjectiles(world: World, dt: number, byId: Map<number, Enemy>, flightTimes: Map<number, number>) {
   const keep: Projectile[] = [];
   for (const p of world.projectiles) {
     const flightTime = flightTimes.get(p.id) ?? dt;
+    if (p.kind === 'bomb') {
+      if (moveBomb(world, p, flightTime)) keep.push(p);
+      continue;
+    }
     const target = p.kind === 'missile' ? byId.get(p.targetId) : undefined;
     if (p.kind === 'missile' && p.phase === 'turning') {
       if (!target || target.health <= 0) {
@@ -274,6 +355,37 @@ export function updateCombat(world: World, dt: number) {
       aimAt(tower, target.x, target.y);
       tower.firing = true;
       damageEnemy(world, target, def.damage * dt, def.armorPierce);
+    } else if (def.kind === 'bomb') {
+      if (def.projectileSpeed === undefined || def.arcHeight === undefined) throw new Error(`Missing bomb stats for tower '${def.id}'`);
+      const aimTimeLeft = turnToward(tower, target.x, target.y, dt);
+      if (tower.cooldown <= 0 && aimTimeLeft !== null) {
+        tower.cooldown = 1 / def.fireRate;
+        const distance = dist(tower.x, tower.y, target.x, target.y);
+        const bomb: Extract<Projectile, { kind: 'bomb' }> = {
+          id: world.nextEntityId(),
+          kind: 'bomb',
+          x: tower.x,
+          y: tower.y,
+          dx: distance ? (target.x - tower.x) / distance : 0,
+          dy: distance ? (target.y - tower.y) / distance : 0,
+          origin: { x: tower.x, y: tower.y },
+          destination: { x: target.x, y: target.y },
+          distance,
+          progress: 0,
+          height: BOMB_FLIGHT_HEIGHT,
+          arcHeight: def.arcHeight,
+          speed: def.projectileSpeed,
+          acceleration: 0,
+          maxSpeed: def.projectileSpeed,
+          damage: def.damage,
+          splash: 0,
+          pierce: def.armorPierce,
+          color: def.color,
+        };
+        world.projectiles.push(bomb);
+        flightTimes.set(bomb.id, Math.min(aimTimeLeft, Math.max(0, dt - previousCooldown)));
+        push(world, { type: 'shot', x: tower.x, y: tower.y, color: def.color, towerId: tower.id });
+      }
     } else if (def.kind === 'projectile' || def.kind === 'missile') {
       const speed = def.projectileSpeed ?? 8;
       const segmentX = target.to.x - target.from.x;

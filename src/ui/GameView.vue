@@ -506,7 +506,7 @@ onBeforeUnmount(() => {
           </section>
           <footer class="status">{{ store.backend }} · {{ store.fps }} FPS</footer>
           <div class="help">
-            <template v-if="store.backend !== 'WebGL 2'">Drag: pan · Right-drag / Q,E: rotate · Wheel / pinch: zoom · WASD: move · </template>1-4: tower · 0 / Esc: cancel · X: sell
+            <template v-if="store.backend !== 'WebGL 2'">Drag: pan · Right-drag / Q,E: rotate · Wheel / pinch: zoom · WASD: move · </template>1-5: tower · 0 / Esc: cancel · X: sell
           </div>
         </aside>
       </div>

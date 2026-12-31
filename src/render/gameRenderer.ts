@@ -90,6 +90,7 @@ export class GameRenderer {
   }
   resetEffects() {
     this.effects?.reset();
+    this.field?.resetLaunchAnimations();
   }
   /** Exposed for diagnostics/tests. */
   get backendName() {
@@ -179,7 +180,6 @@ export class GameRenderer {
       }
     }
     this.enemyView.sync(this.world.enemies, this.camera, t, this.world.time);
-    this.effects.update(this.world, dt, this.camera);
     if (this.seenVersion !== this.world.version) {
       this.seenVersion = this.world.version;
       this.field.syncTowers(this.world.allTowers());
@@ -187,6 +187,10 @@ export class GameRenderer {
       this.field.setPathVisible(this.showPath);
       this.refreshHover();
     }
+    for (const event of this.world.events) {
+      if (event.type === 'shot' && event.towerId !== undefined) this.field.launchCatapult(event.towerId, t);
+    }
+    this.effects.update(this.world, dt, this.camera);
     this.field.aimTowers(this.world.allTowers(), dt);
     this.field.syncConstruction(this.world.allTowers(), this.camera, this.world.time);
     this.field.update(t);

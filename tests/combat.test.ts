@@ -116,6 +116,151 @@ describe('projectile obstacles', () => {
   });
 });
 
+describe('catapult', () => {
+  const setup = (wall: '.' | '#' | 'T' = '.', level = 0) => {
+    const w = world(['S.......O', `....${wall}....`, '.........']);
+    expect(w.placeTower('catapult', 1, 1).ok).toBe(true);
+    for (let i = 0; i < level; i++) {
+      expect(w.upgradeTower(1, 1, 'ballistics').ok).toBe(true);
+      w.update(i === 0 ? 4 : 7);
+    }
+    const enemy = enemyAt(w, 'basic', 7, 1);
+    enemy.health = enemy.maxHealth = 1000;
+    w.towerAt(1, 1)!.aim = Math.PI / 2;
+    updateCombat(w, 0);
+    return { w, enemy };
+  };
+
+  it('fires up to six tiles and does not target enemies beyond that range', () => {
+    const { w } = setup();
+    expect(w.projectiles[0]).toMatchObject({ kind: 'bomb', destination: { x: 7, y: 1 }, damage: 120 });
+    expect(w.events.find((event) => event.type === 'shot')).toMatchObject({ towerId: w.towerAt(1, 1)!.id });
+    const outside = world(['S........O', '..........']);
+    expect(outside.placeTower('catapult', 1, 1).ok).toBe(true);
+    enemyAt(outside, 'basic', 7.01, 1);
+    updateCombat(outside, 1);
+    expect(outside.projectiles).toHaveLength(0);
+    expect(getTowerDef('catapult').damage).toBeGreaterThan(Math.max(...TOWERS.filter((t) => t.id !== 'catapult').map((t) => t.damage)));
+  });
+
+  it('arcs over a low wall and explodes at the launch-time target position', () => {
+    const { w, enemy } = setup('#');
+    const bomb = w.projectiles[0];
+    if (bomb.kind !== 'bomb') throw new Error('Expected a bomb');
+    updateCombat(w, 0.5);
+    expect(w.projectiles).toContain(bomb);
+    expect(bomb.x).toBeGreaterThan(4);
+    expect(bomb.height).toBeGreaterThan(0.9);
+    expect(enemy.health).toBe(1000);
+    updateCombat(w, 0.5);
+    expect(w.projectiles).not.toContain(bomb);
+    expect(enemy.health).toBe(880);
+    const blast = w.events.find((event) => event.type === 'bombBlast');
+    expect(blast).toMatchObject({ x: 7, y: 1 });
+    if (!blast || blast.type !== 'bombBlast') throw new Error('Expected a bomb blast');
+    expect(blast.height).toBeCloseTo(0.2);
+  });
+
+  it('clears a low wall even when the target is just beyond its edge', () => {
+    const w = world(['S.......O', '...#.....', '.........']);
+    expect(w.placeTower('catapult', 1, 1).ok).toBe(true);
+    const enemy = enemyAt(w, 'basic', 3.51, 1);
+    enemy.health = enemy.maxHealth = 1000;
+    w.towerAt(1, 1)!.aim = Math.PI / 2;
+    updateCombat(w, 0);
+    updateCombat(w, 1);
+    expect(enemy.health).toBe(880);
+    expect(w.events.find((event) => event.type === 'bombBlast')).toMatchObject({ x: 3.51, y: 1 });
+  });
+
+  it('damages exactly the nine impact tiles, including diagonals and tile edges', () => {
+    const w = world(['S.........O', '...........', '...........', '...........', '...........', '...........', '...........']);
+    expect(w.placeTower('catapult', 1, 3).ok).toBe(true);
+    const target = enemyAt(w, 'basic', 6, 3);
+    target.health = target.maxHealth = 2000;
+    const inside = [];
+    for (let y = 2; y <= 4; y++) {
+      for (let x = 5; x <= 7; x++) {
+        const enemy = enemyAt(w, 'basic', x === 7 ? 7.49 : x, y === 4 ? 4.49 : y);
+        enemy.health = enemy.maxHealth = 1000;
+        inside.push(enemy);
+      }
+    }
+    const outside = [[7.5, 3], [4.49, 3], [6, 4.5], [8, 5]].map(([x, y]) => {
+      const enemy = enemyAt(w, 'basic', x, y);
+      enemy.health = enemy.maxHealth = 1000;
+      return enemy;
+    });
+    const tower = w.towerAt(1, 3)!;
+    tower.priority = 'strongest';
+    tower.aim = Math.PI / 2;
+    updateCombat(w, 0);
+    updateCombat(w, 1);
+    expect(target.health).toBe(1880);
+    expect(inside.every((enemy) => enemy.health === 880)).toBe(true);
+    expect(outside.every((enemy) => enemy.health === 1000)).toBe(true);
+    const blast = w.events.find((event) => event.type === 'bombBlast');
+    if (!blast || blast.type !== 'bombBlast') throw new Error('Expected a bomb blast');
+    expect(blast.tiles).toHaveLength(9);
+    expect(blast.tiles).toEqual(expect.arrayContaining([{ x: 5, y: 2 }, { x: 7, y: 4 }]));
+  });
+
+  it('increases arc height with each completed upgrade', () => {
+    const heights = [0, 1, 2].map((level) => {
+      const { w } = setup('.', level);
+      updateCombat(w, 0.5);
+      const bomb = w.projectiles[0];
+      if (!bomb || bomb.kind !== 'bomb') throw new Error('Expected a flying bomb');
+      return bomb.height;
+    });
+    expect(heights[1]).toBeGreaterThan(heights[0]);
+    expect(heights[2]).toBeGreaterThan(heights[1]);
+  });
+
+  it('collides with a tall wall unless its arc clears the wall, even in a large time step', () => {
+    const low = setup('T');
+    updateCombat(low.w, 1);
+    expect(low.enemy.health).toBe(1000);
+    expect(low.w.events.find((event) => event.type === 'bombBlast')).toMatchObject({ x: 3.5, y: 1 });
+    const upgraded = setup('T', 1);
+    updateCombat(upgraded.w, 1);
+    expect(upgraded.enemy.health).toBe(845);
+    expect(upgraded.w.events.find((event) => event.type === 'bombBlast')).toMatchObject({ x: 7, y: 1 });
+  });
+
+  it('finds the same wall impact with small and large simulation steps', () => {
+    const large = setup('T');
+    const small = setup('T');
+    updateCombat(large.w, 1);
+    for (let i = 0; i < 60; i++) updateCombat(small.w, 1 / 60);
+    const largeBlast = large.w.events.find((event) => event.type === 'bombBlast');
+    const smallBlast = small.w.events.find((event) => event.type === 'bombBlast');
+    if (!largeBlast || largeBlast.type !== 'bombBlast' || !smallBlast || smallBlast.type !== 'bombBlast') {
+      throw new Error('Expected both bombs to hit the wall');
+    }
+    expect(smallBlast.x).toBeCloseTo(largeBlast.x);
+    expect(smallBlast.y).toBeCloseTo(largeBlast.y);
+    expect(smallBlast.height).toBeCloseTo(largeBlast.height);
+    expect(smallBlast.tiles).toEqual(largeBlast.tiles);
+  });
+
+  it('clips the blast to the board edge and can miss a moving target', () => {
+    const w = world(['S.......O', '.........', '.........']);
+    expect(w.placeTower('catapult', 1, 1).ok).toBe(true);
+    const target = enemyAt(w, 'basic', 5, 0);
+    target.health = target.maxHealth = 1000;
+    w.towerAt(1, 1)!.aim = Math.atan2(4, -1);
+    updateCombat(w, 0);
+    target.y = 2;
+    updateCombat(w, 1);
+    expect(target.health).toBe(1000);
+    const blast = w.events.find((event) => event.type === 'bombBlast');
+    if (!blast || blast.type !== 'bombBlast') throw new Error('Expected a bomb blast');
+    expect(blast.tiles).toHaveLength(6);
+    expect(blast.tiles.every((tile) => w.grid.inBounds(tile.x, tile.y))).toBe(true);
+  });
+});
+
 describe('targeting', () => {
   it('only targets enemies in range', () => {
     const w = world(LANE);
@@ -129,7 +274,7 @@ describe('targeting', () => {
   });
 
   describe('projectile tower aiming', () => {
-    it.each(['cannon', 'missile'])('%s waits for its gun to finish turning before firing', (kind) => {
+    it.each(['cannon', 'missile', 'catapult'])('%s waits until it finishes turning before firing', (kind) => {
       const w = world(LANE);
       w.placeTower(kind, 5, 1);
       const enemy = enemyAt(w, 'basic', 5, 0);
@@ -452,9 +597,9 @@ describe('missile', () => {
     expect(missile.dy).toBe(direction.dy);
   });
 
-  it('is the most expensive, highest damage, and slowest-firing tower', () => {
+  it('is more expensive and powerful but fires slower than the original towers', () => {
     const missile = getTowerDef('missile');
-    for (const other of TOWERS.filter((tower) => tower.id !== missile.id)) {
+    for (const other of TOWERS.filter((tower) => tower.id !== missile.id && tower.id !== 'catapult')) {
       expect(missile.cost).toBeGreaterThan(other.cost);
       expect(missile.damage).toBeGreaterThan(other.damage);
       if (other.fireRate > 0) expect(missile.fireRate).toBeLessThan(other.fireRate);

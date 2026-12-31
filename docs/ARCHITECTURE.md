@@ -37,7 +37,7 @@ GitHub Actions tests and builds the frontend and produces a `dotnet-web-host` ar
 - `sim/pathfinding.ts`: Dijkstra distance field from the objective (8-directional, no diagonal corner cutting). One `FlowField` serves every enemy (step to lowest-distance neighbour), so recomputing it reroutes all enemies. Distances use Float64 - Float32 rounding corrupts Dijkstra's stale-entry check.
 - `sim/world.ts`: authoritative state (towers, credits). `checkPlacement` rejects out-of-bounds, non-buildable, occupied, and any tile that would leave a spawn unable to reach the objective. `placeTower`/`sellTower` recompute the field and bump `version`; the renderer resyncs towers and the route overlay when it changes.
 - `data/towers.ts`: tower costs/sell ratio/colour (placeholder stats; combat comes later).
-- UI: the Available towers dashboard lists tower costs and selection buttons (also keys 1-4), with a ghost preview (green valid / red invalid), toast with the rejection reason, sell button (X), and route overlay toggle (P). Selecting a tower again or pressing Escape cancels placement.
+- UI: the Available towers dashboard lists tower costs and selection buttons (also keys 1-5), with a ghost preview (green valid / red invalid), toast with the rejection reason, sell button (X), and route overlay toggle (P). Selecting a tower again or pressing Escape cancels placement.
 
 ## Enemies & game loop (Milestone 3)
 - `data/enemies.ts` (health, speed, armor, objective damage, reward, colour, scale) and `data/balance.ts` (core health, temporary spawn cycle, sim step, speed options) hold all tuning.
@@ -49,8 +49,8 @@ GitHub Actions tests and builds the frontend and produces a `dotnet-web-host` ar
 
 ## Milestone 4: tower combat
 - `sim/combat.ts`: targeting (`first|last|strongest|weakest|closest`, ties by id), armor (`1/(1+0.25*armor*(1-pierce))`), projectiles with splash, accelerating missiles, sticky laser beams, tesla chain lightning, and `sweepDead` (kill rewards). Missile blast damage falls off within a two-tile radius, like cannon splash.
-- Towers are data-driven by `kind` (`projectile|missile|beam|chain`) in `data/towers.ts`: Cannon, Missile, Laser, Tesla. Missile travel events let the renderer create smoke along the path even when a missile impacts between frames.
-- The sim emits `GameEvent`s (shot/hit/death/chain) that `render/effects.ts` turns into projectiles, beams, bolts and particles. Cannon shells have bullet-shaped metal bodies; missiles have pointed noses and fins. Missile smoke and impact sparks use soft camera-facing particles. Towers use rounded geometry and subdued metallic materials, aim via `Battlefield.aimTowers`, and enemies flash on hit.
+- Towers are data-driven by `kind` (`projectile|missile|bomb|beam|chain`) in `data/towers.ts`: Cannon, Missile, Catapult, Laser, Tesla. Catapult bombs follow simulated arcs, collide with walls based on their height, and damage a 3×3 tile area. Missile travel events let the renderer create smoke along the path even when a missile impacts between frames.
+- The sim emits `GameEvent`s (shot/hit/death/chain) that `render/effects.ts` turns into projectiles, beams, bolts and particles. Cannon shells have bullet-shaped metal bodies; missiles have pointed noses and fins. Explosive impacts use animated fireballs and shockwaves, with smoke and sparks on WebGPU. Towers use rounded geometry and subdued metallic materials, aim via `Battlefield.aimTowers`, and enemies flash on hit.
 - UI: range rings, a per-tower targeting priority selector, live credits.
 
 ## Milestone 5: automatic waves
@@ -60,7 +60,7 @@ GitHub Actions tests and builds the frontend and produces a `dotnet-web-host` ar
 - UI: wave counter, visible countdown with a remaining-time bar and "Send now" (N), clear toast, victory overlay. The countdown remains visible while paused.
 
 ## Milestone 6: tower upgrades
-- `data/towers.ts` defines one two-level upgrade path per tower: Siege for Cannon, Lance for Laser, Storm for Tesla, and Warhead for Missile. `getEffectiveTowerDef` combines base stats with the purchased levels.
+- `data/towers.ts` defines one two-level upgrade path per tower: Siege for Cannon, Lance for Laser, Storm for Tesla, Warhead for Missile, and Ballistics for Catapult. `getEffectiveTowerDef` combines base stats with the purchased levels.
 - `World.upgradeTower` validates the path, level, game state and credits before charging, and adds each upgrade cost to the tower's investment. Level 3 can only be purchased after Level 2. Selling refunds the configured fraction of the full investment.
 - Combat, selected range indicators and effects use effective stats. Upgraded towers use branch colors and one glowing ring per upgrade level.
 - Click a placed tower at any time to leave placement mode and show its stats, upgrade choices, prices, and sell value. Tower levels start at 1; filled and empty boxes show the current level including the base tower. Unaffordable upgrades are disabled.

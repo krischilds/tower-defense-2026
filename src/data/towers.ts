@@ -1,4 +1,4 @@
-export type TowerKind = 'projectile' | 'missile' | 'beam' | 'chain';
+export type TowerKind = 'projectile' | 'missile' | 'bomb' | 'beam' | 'chain';
 
 export interface TowerDef {
   id: string;
@@ -17,11 +17,13 @@ export interface TowerDef {
   range: number;
   /** Fraction of enemy armor ignored (0..1). */
   armorPierce: number;
-  /** Projectile and missile only. */
+  /** Projectile, missile and bomb only. */
   projectileSpeed?: number;
   projectileAcceleration?: number;
   projectileMaxSpeed?: number;
   splash?: number;
+  /** Additional height at the midpoint of a bomb's arc. */
+  arcHeight?: number;
   /** Chain only. */
   chainCount?: number;
   chainRange?: number;
@@ -51,6 +53,11 @@ export const TOWERS: TowerDef[] = [
     damage: 60, fireRate: 0.35, range: 4.5, armorPierce: 0.5,
     projectileSpeed: 7, projectileAcceleration: 40, projectileMaxSpeed: 18, splash: 2,
   },
+  {
+    id: 'catapult', name: 'Catapult', description: 'Lobs powerful bombs over low walls; blasts a 3×3 area.',
+    cost: 20, sellRatio: 0.7, color: 0xff914d, kind: 'bomb',
+    damage: 120, fireRate: 0.3, range: 6, armorPierce: 0.5, projectileSpeed: 6, arcHeight: 2.8,
+  },
 ];
 
 export const STARTING_CREDITS = 300;
@@ -61,7 +68,7 @@ export const getTowerDef = (id: string): TowerDef => {
   return d;
 };
 
-export type CombatStats = Pick<TowerDef, 'damage' | 'fireRate' | 'range' | 'armorPierce' | 'projectileSpeed' | 'splash' | 'chainCount' | 'chainRange' | 'chainFalloff'>;
+export type CombatStats = Pick<TowerDef, 'damage' | 'fireRate' | 'range' | 'armorPierce' | 'projectileSpeed' | 'splash' | 'arcHeight' | 'chainCount' | 'chainRange' | 'chainFalloff'>;
 
 export interface UpgradeLevel {
   cost: number;
@@ -101,6 +108,12 @@ export const TOWER_UPGRADES: Record<string, UpgradeBranch[]> = {
     { id: 'warhead', name: 'Warhead', color: 0xff844d, levels: [
       { cost: 110, buildTime: 4, description: 'Stronger warheads, longer range, and one return pass after a miss.', stats: { damage: 75, range: 5 } },
       { cost: 180, buildTime: 7, description: 'More devastating warheads with improved armor penetration.', stats: { damage: 100, armorPierce: 0.75 } },
+    ] },
+  ],
+  catapult: [
+    { id: 'ballistics', name: 'Ballistics', color: 0xffbf5a, levels: [
+      { cost: 140, buildTime: 4, description: 'Higher bomb arcs and increased damage.', stats: { arcHeight: 5, damage: 155 } },
+      { cost: 220, buildTime: 7, description: 'Even higher arcs and more powerful bombs.', stats: { arcHeight: 6.8, damage: 200 } },
     ] },
   ],
 };

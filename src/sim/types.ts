@@ -65,6 +65,15 @@ interface ProjectileBase {
 export type Projectile = ProjectileBase & (
   | { kind: 'projectile' }
   | {
+    kind: 'bomb';
+    origin: Point;
+    destination: Point;
+    distance: number;
+    progress: number;
+    height: number;
+    arcHeight: number;
+  }
+  | {
     kind: 'missile';
     targetId: number;
     canReturn: boolean;
@@ -76,8 +85,9 @@ export type Projectile = ProjectileBase & (
 
 /** One-shot notifications for the renderer; drained each frame. */
 export type GameEvent =
-  | { type: 'shot'; x: number; y: number; color: number }
+  | { type: 'shot'; x: number; y: number; color: number; towerId?: number }
   | { type: 'hit'; x: number; y: number; color: number; big: boolean; blocked?: boolean }
   | { type: 'death'; x: number; y: number; color: number }
   | { type: 'missileTrail'; id: number; from: Point; to: Point }
+  | { type: 'bombBlast'; x: number; y: number; height: number; color: number; tiles: Point[] }
   | { type: 'chain'; points: Point[]; color: number };

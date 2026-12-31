@@ -26,6 +26,8 @@ describe('Grid', () => {
     expect(g.find('spawn')).toHaveLength(1);
     expect(g.find('objective')).toHaveLength(1);
     expect(g.get(4, 2)?.type).toBe('blocked');
+    expect(g.get(5, 2)).toMatchObject({ type: 'blocked', tall: true });
+    expect(g.find('blocked').filter((tile) => tile.tall)).toHaveLength(3);
   });
 
   it('bounds checks', () => {
