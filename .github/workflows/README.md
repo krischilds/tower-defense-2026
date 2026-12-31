@@ -35,7 +35,7 @@ See the [project README](../../README.md#net-web-host) for server prerequisites.
 
 On a push to `master`, the **deploy** job runs on the Windows self-hosted runner
 installed on the Lightsail server. It downloads `dotnet-web-host`, stops the IIS
-application pool, copies the files into the deployment directory, then starts
+application pool if needed, copies the files into the deployment directory, then starts
 the pool and checks its state. Deployments are serialized; the workflow waits
 up to 60 seconds for the pool to stop and another 60 seconds for it to start,
 retrying start requests when IIS temporarily cannot accept control messages.
